@@ -1,63 +1,75 @@
+/**
+ * @fileoverview Configuración de conexión escalable a MongoDB con Mongoose ODM.
+ * Gestiona el pool de conexiones, la creación automática de índices y la
+ * compatibilidad temporal con la instancia nativa durante la migración.
+ */
 
-import { MongoClient } from 'mongodb';
-
-// Variables para gestionar la conexión.
-let cliente;
-let baseDatos;
+// Importamos Mongoose como ODM principal para gestionar esquemas, modelos y conexiones.
+import mongoose from 'mongoose';
 
 /**
- * Establece la conexión con MongoDB y selecciona la base de datos.
+ * Establece la conexión escalable con MongoDB utilizando Mongoose.
  *
- * Obtiene la URI de conexión y el nombre de la base de datos
- * desde las variables de entorno. Crea un cliente de MongoDB,
- * establece la conexión y guarda la instancia de la base de datos
- * para que pueda utilizarse desde otros módulos.
+ * Lee la URI y el nombre de la base de datos desde las variables de entorno (.env).
+ * Configura un pool de conexiones (maxPoolSize) para soportar múltiples peticiones
+ * concurrentes tanto en entorno local (Docker) como en la nube (MongoDB Atlas / CodeSandbox).
  *
  * @async
- * @returns {Promise<import('mongodb').Db>} Promesa que devuelve la instancia de la base de datos conectada.
- * @throws {Error} Si falta alguna variable de configuración o se produce un error de conexión.
+ * @function conectarDB
+ * @returns {Promise<import('mongoose').Connection>} Promesa que resuelve con la conexión activa de Mongoose.
+ * @throws {Error} Si falta la variable MONGODB_URI o si falla el enlace con el servidor MongoDB.
  */
 export async function conectarDB() {
     try {
-        // Leemos las variables de entorno cuando ya están cargadas.
+        // Obtenemos la cadena de conexión desde el archivo .env.
         const uri = process.env.MONGODB_URI;
-        const nombreBD = process.env.MONGODB_DATABASE;
 
-        // Comprobamos que la configuración existe.
-        if (!uri || !nombreBD) {
-            throw new Error('Falta la configuración de MongoDB en .env');
+        // Obtenemos el nombre de la base de datos o usamos 'tandemlink' por defecto.
+        const nombreBD = process.env.MONGODB_DATABASE || 'tandemlink';
+
+        // Validamos que exista la URI antes de intentar abrir la conexión.
+        if (!uri) {
+            throw new Error('Falta la variable de entorno MONGODB_URI en el archivo .env');
         }
 
-        // Creamos el cliente y conectamos con MongoDB.
-        cliente = new MongoClient(uri);
-        await cliente.connect();
+        // Iniciamos la conexión con Mongoose aplicando opciones de rendimiento y escalabilidad.
+        await mongoose.connect(uri, {
+            dbName: nombreBD,               // Nombre exacto de la base de datos en MongoDB.
+            maxPoolSize: 10,                // Máximo de 10 conexiones simultáneas reutilizables en el pool.
+            serverSelectionTimeoutMS: 5000, // Tiempo máximo (5s) esperando respuesta del servidor MongoDB.
+            socketTimeoutMS: 45000,         // Cierra sockets inactivos tras 45s para liberar recursos.
+            autoIndex: true                 // Construye automáticamente los índices definidos en los esquemas.
+        });
 
-        // Seleccionamos la base de datos del proyecto.
-        baseDatos = cliente.db(nombreBD);
+        // Confirmamos por consola que la conexión está lista y mostramos el nombre de la BD.
+        console.log(` Conexión con MongoDB (Mongoose ODM) establecida en BD: ${mongoose.connection.name}`);
 
-        console.log('Conexión con MongoDB establecida correctamente.');
-
-        return baseDatos;
+        // Devolvemos la instancia de conexión activa.
+        return mongoose.connection;
 
     } catch (error) {
-        console.error('Error al conectar con MongoDB:', error.message);
+        // Registramos el detalle del fallo y propagamos el error para detener el arranque del servidor.
+        console.error(' Error al conectar con MongoDB mediante Mongoose:', error.message);
         throw error;
     }
 }
 
 /**
- * Devuelve la instancia de la base de datos previamente conectada.
+ * Devuelve la instancia nativa de la base de datos subyacente a Mongoose.
  *
- * Permite acceder a MongoDB desde los controladores y otros módulos
- * sin tener que crear una nueva conexión cada vez.
+ * Esta función garantiza compatibilidad temporal con los controladores heredados
+ * del Producto 3 mientras se sustituyen progresivamente por los modelos de Mongoose.
  *
- * @returns {import('mongodb').Db} Instancia de la base de datos conectada.
- * @throws {Error} Si se intenta acceder a la base de datos antes de establecer la conexión.
+ * @function obtenerDB
+ * @returns {import('mongodb').Db} Instancia nativa de la base de datos conectada.
+ * @throws {Error} Si se invoca antes de que Mongoose haya completado la conexión (readyState !== 1).
  */
 export function obtenerDB() {
-    if (!baseDatos) {
+    // El estado readyState === 1 indica que la conexión con MongoDB está abierta y operativa.
+    if (mongoose.connection.readyState !== 1) {
         throw new Error('La base de datos todavía no está conectada.');
     }
 
-    return baseDatos;
+    // Retornamos el objeto Db nativo asociado a la conexión actual de Mongoose.
+    return mongoose.connection.db;
 }
