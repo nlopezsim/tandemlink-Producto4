@@ -34,6 +34,8 @@ export const schema = buildSchema(`
         id: ID!
         nombre: String!
         email: String!
+        # Rol del usuario: "admin" o "usuario".
+        rol: String!
     }
 
     # Datos de un intercambio.
@@ -46,6 +48,8 @@ export const schema = buildSchema(`
         modalidad: String!
         descripcion: String!
         fechaCreacion: String!
+        # Nombre del autor del intercambio.
+        usuarioNombre: String
     }
 
     # ======================================================
@@ -57,6 +61,8 @@ export const schema = buildSchema(`
         nombre: String!
         email: String!
         password: String!
+        # Solo un administrador puede indicar el rol (por defecto "usuario").
+        rol: String
     }
 
     # Datos que pueden modificarse en un usuario.
@@ -65,12 +71,15 @@ export const schema = buildSchema(`
         nombre: String
         email: String
         password: String
+        # Solo un administrador puede cambiar el rol.
+        rol: String
     }
 
     # Datos necesarios para crear un intercambio.
     input IntercambioInput {
         tipo: String!
-        usuarioId: ID!
+        # Opcional: por defecto, el usuario de la sesión (solo un admin puede indicar otro).
+        usuarioId: ID
         idiomaOfrecido: String!
         idiomaBuscado: String!
         modalidad: String!
@@ -94,6 +103,9 @@ export const schema = buildSchema(`
 
     # Consultas disponibles para recuperar información.
     type Query {
+
+        # Usuario de la sesión actual (null si no hay sesión).
+        yo: Usuario
 
         # Recupera todos los usuarios.
         usuarios: [Usuario!]!

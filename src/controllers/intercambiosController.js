@@ -6,13 +6,14 @@ import { Intercambio, Seleccionado } from "../models/Intercambio.js";
 // ======================================================
 
 /**
- * Obtiene todos los intercambios almacenados en MongoDB.
+ * Obtiene los intercambios almacenados en MongoDB.
  *
  * @async
+ * @param {number} [usuarioId] - Si se indica, solo los de ese usuario.
  * @returns {Promise<Object[]>} Lista de intercambios.
  */
-export async function consultarIntercambios() {
-    return await Intercambio.find().lean();
+export async function consultarIntercambios(usuarioId) {
+    return await Intercambio.find(usuarioId === undefined ? {} : { usuarioId }).lean();
 }
 
 /**
@@ -26,6 +27,19 @@ export async function buscarIntercambio(id) {
     return await Intercambio.findOne({
         id: Number(id),
     }).lean();
+}
+
+/**
+ * Añade a cada intercambio el nombre de su autor (usuarioNombre).
+ * @async
+ * @param {Object[]} intercambios
+ * @returns {Promise<Object[]>}
+ */
+export async function anadirAutores(intercambios) {
+    const ids = [...new Set(intercambios.map((i) => i.usuarioId))];
+    const autores = await Usuario.find({ id: { $in: ids } }, { id: 1, nombre: 1 }).lean();
+    const nombres = new Map(autores.map((a) => [a.id, a.nombre]));
+    return intercambios.map((i) => ({ ...i, usuarioNombre: nombres.get(i.usuarioId) ?? null }));
 }
 
 // ======================================================
@@ -282,7 +296,7 @@ export async function eliminarIntercambio(id) {
     }
 
     // Eliminamos también el intercambio de favoritos, si existe.
-    await Seleccionado.deleteOne({
+    await Seleccionado.deleteMany({
         id: Number(id),
     });
 

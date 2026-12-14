@@ -1,6 +1,7 @@
 import { Usuario } from "../models/Usuario.js";
 import { Intercambio, Seleccionado } from "../models/Intercambio.js";
 import bcrypt from "bcrypt";
+import { ROLES, ROLES_VALIDOS, rolDe } from "../auth/permisos.js";
 
 // Número de rondas utilizado para generar los hashes.
 const SALT_ROUNDS = 12;
@@ -27,6 +28,40 @@ function validarId(id) {
     }
 
     return idNumerico;
+}
+
+/**
+ * Quita la contraseña y normaliza el rol de un usuario.
+ * @param {Object|null} usuario
+ * @returns {Object|null}
+ */
+export function usuarioPublico(usuario) {
+    if (!usuario) return null;
+    const { password, _id, ...datos } = usuario;
+    return { ...datos, rol: rolDe(usuario) };
+}
+
+/** Valida que el rol sea uno de los permitidos. */
+function validarRol(rol) {
+    if (!ROLES_VALIDOS.includes(rol)) {
+        throw new Error(`El rol debe ser uno de: ${ROLES_VALIDOS.join(", ")}`);
+    }
+    return rol;
+}
+
+/** Valida la longitud mínima de la contraseña. */
+function validarPassword(password) {
+    if (typeof password !== "string" || password.length < 6) {
+        throw new Error("La contraseña debe tener al menos 6 caracteres");
+    }
+}
+
+/**
+ * Cuenta los administradores. Los usuarios sin campo rol no cuentan.
+ * @returns {Promise<number>}
+ */
+export async function contarAdministradores() {
+    return await Usuario.countDocuments({ rol: ROLES.ADMIN });
 }
 
 // ======================================================
@@ -114,7 +149,7 @@ export async function crearUsuario(datos) {
         throw new Error("Los datos del usuario no son válidos");
     }
 
-    const { nombre, email, password } = datos;
+    const { nombre, email, password, rol } = datos;
 
     // Comprobamos los campos obligatorios.
     if (
@@ -127,6 +162,9 @@ export async function crearUsuario(datos) {
     ) {
         throw new Error("Nombre, email y contraseña son obligatorios");
     }
+
+    validarPassword(password);
+    const rolFinal = rol === undefined || rol === null ? ROLES.USUARIO : validarRol(rol);
 
     // Normalizamos el correo electrónico.
     const emailNormalizado = email.trim().toLowerCase();
@@ -154,6 +192,7 @@ export async function crearUsuario(datos) {
         nombre: nombre.trim(),
         email: emailNormalizado,
         password: passwordHash,
+        rol: rolFinal,
     };
 
     // Insertamos el usuario en MongoDB.
@@ -180,6 +219,7 @@ export async function crearUsuario(datos) {
  * @param {string} [datos.nombre] - Nuevo nombre del usuario.
  * @param {string} [datos.email] - Nuevo correo electrónico del usuario.
  * @param {string} [datos.password] - Nueva contraseña del usuario.
+ * @param {string} [datos.rol] - Nuevo rol (admin o usuario).
  * @returns {Promise<Object>} Promesa que devuelve el usuario actualizado.
  * @throws {Error} Si el ID es inválido, el usuario no existe, los campos no son válidos, el correo está duplicado o no se indican cambios.
  */
@@ -241,7 +281,23 @@ export async function editarUsuario(id, datos) {
         }
 
         // Generamos un nuevo hash para la contraseña modificada.
+        validarPassword(datos.password);
         cambios.password = await bcrypt.hash(datos.password, SALT_ROUNDS);
+    }
+
+    // Validamos el rol (quién puede cambiarlo se comprueba en los resolvers).
+    if (datos.rol !== undefined && datos.rol !== null) {
+        const nuevoRol = validarRol(datos.rol);
+
+        if (
+            rolDe(usuario) === ROLES.ADMIN &&
+            nuevoRol !== ROLES.ADMIN &&
+            (await contarAdministradores()) <= 1
+        ) {
+            throw new Error("Debe existir al menos un administrador");
+        }
+
+        cambios.rol = nuevoRol;
     }
 
     // Evitamos ejecutar una actualización sin ningún cambio.
@@ -287,6 +343,14 @@ export async function eliminarUsuario(id) {
     if (!usuario) {
         throw new Error("Usuario no encontrado");
     }
+
+    // No se puede eliminar al último administrador.
+    if (rolDe(usuario) === ROLES.ADMIN && (await contarAdministradores()) <= 1) {
+        throw new Error("No se puede eliminar al último administrador");
+    }
+
+    // Eliminamos los favoritos que el propio usuario había guardado.
+    await Seleccionado.deleteMany({ seleccionadoPor: usuario.id });
 
     // Obtenemos los identificadores de los intercambios del usuario.
     const idsIntercambios = await Intercambio.distinct("id", {

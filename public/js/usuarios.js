@@ -1,221 +1,217 @@
-
 import {
-    obtenerUsuarioActivo,
     consultarUsuarios,
     crearUsuario,
     editarUsuario,
-    eliminarUsuario
+    eliminarUsuario,
+    obtenerUsuarioActivo,
+    cerrarSesion,
+    esAdmin,
+    mismoId
 } from "./almacenaje.js";
+import { refrescarNavegacion } from "./navegacion.js";
 
 // Elementos de la página
 const formulario = document.getElementById("formularioUsuario");
+const tarjetaFormulario = document.getElementById("tarjetaFormularioUsuario");
+const seccionTabla = document.getElementById("seccionUsuarios");
 const tablaUsuarios = document.getElementById("tablaUsuarios");
 const mensaje = document.getElementById("mensajeUsuario");
 
 const tituloFormulario = document.getElementById("tituloFormularioUsuario");
 const botonGuardar = document.getElementById("botonGuardarUsuario");
 const botonCancelar = document.getElementById("cancelarEdicion");
+const grupoRol = document.getElementById("grupoRol");
+const campoPassword = document.getElementById("password");
 
-// Usuario que estamos editando
+let sesion = null;
 let usuarioEnEdicion = null;
 
-// Obtener el usuario que tiene la sesión iniciada
-function obtenerUsuarioSesion() {
-    const emailActivo = obtenerUsuarioActivo();
-
-    if (!emailActivo) return null;
-
-    return consultarUsuarios().find(
-        usuario => usuario.email.toLowerCase() === emailActivo.toLowerCase()
-    ) || null;
+function mostrarMensaje(texto, clase) {
+    mensaje.textContent = texto;
+    mensaje.className = `${clase} mt-3`;
 }
 
-// Comprobar si el usuario activo es propietario del perfil
-function esPropietario(usuario) {
-    const usuarioActivo = obtenerUsuarioSesion();
-
-    return usuarioActivo !== null && usuarioActivo.id === usuario.id;
+// El servidor es quien decide; aquí solo se adapta la interfaz.
+function puedeGestionar(usuario) {
+    return sesion !== null && (esAdmin(sesion) || mismoId(sesion.id, usuario.id));
 }
 
-// Mostrar los usuarios en la tabla
-function mostrarUsuarios() {
-    if (!tablaUsuarios) return;
+async function mostrarUsuarios() {
+    if (!sesion) return;
 
-    const usuarios = consultarUsuarios();
+    const usuarios = await consultarUsuarios();
     tablaUsuarios.innerHTML = "";
 
     usuarios.forEach(usuario => {
         const fila = document.createElement("tr");
 
-        const celdaNombre = document.createElement("td");
-        celdaNombre.textContent = usuario.nombre;
+        [usuario.nombre, usuario.email].forEach(valor => {
+            const celda = document.createElement("td");
+            celda.textContent = valor;
+            fila.appendChild(celda);
+        });
 
-        const celdaEmail = document.createElement("td");
-        celdaEmail.textContent = usuario.email;
-
-        const celdaPassword = document.createElement("td");
-        celdaPassword.textContent = "••••••••";
+        const celdaRol = document.createElement("td");
+        const insignia = document.createElement("span");
+        insignia.className = esAdmin(usuario)
+            ? "badge text-bg-danger"
+            : "badge text-bg-secondary";
+        insignia.textContent = usuario.rol;
+        celdaRol.appendChild(insignia);
+        fila.appendChild(celdaRol);
 
         const celdaAcciones = document.createElement("td");
 
-        if (esPropietario(usuario)) {
-            const grupoBotones = document.createElement("div");
-            grupoBotones.className = "d-flex gap-2";
+        if (puedeGestionar(usuario)) {
+            const grupo = document.createElement("div");
+            grupo.className = "d-flex gap-2";
 
-            // Botón editar
             const botonEditar = document.createElement("button");
             botonEditar.textContent = "Editar";
             botonEditar.className = "btn btn-warning btn-sm btn-editar";
+            botonEditar.addEventListener("click", () => empezarEdicion(usuario));
 
-            botonEditar.addEventListener("click", function () {
-                if (!esPropietario(usuario)) {
-                    mensaje.textContent = "Solo puedes editar tu propio perfil.";
-                    mensaje.className = "text-danger mt-3";
-                    return;
-                }
-
-                usuarioEnEdicion = usuario.id;
-
-                document.getElementById("nombre").value = usuario.nombre;
-                document.getElementById("email").value = usuario.email;
-                document.getElementById("password").value = "";
-
-                tituloFormulario.textContent = "Editar usuario";
-                botonGuardar.textContent = "Guardar cambios";
-                botonCancelar.hidden = false;
-
-                mensaje.textContent = "Modifica los datos de tu perfil.";
-                mensaje.className = "text-dark mt-3";
-
-                formulario.scrollIntoView({ behavior: "smooth" });
-            });
-
-            // Botón eliminar
             const botonEliminar = document.createElement("button");
             botonEliminar.textContent = "Eliminar";
             botonEliminar.className = "btn btn-danger btn-sm btn-eliminar";
+            botonEliminar.addEventListener("click", () => eliminar(usuario));
 
-            botonEliminar.addEventListener("click", function () {
-                if (!esPropietario(usuario)) {
-                    mensaje.textContent = "Solo puedes eliminar tu propio perfil.";
-                    mensaje.className = "text-danger mt-3";
-                    return;
-                }
-
-                const confirmar = confirm(
-                    "¿Quieres eliminar tu propio perfil?"
-                );
-
-                if (confirmar) {
-                    eliminarUsuario(usuario.id);
-
-                    if (usuarioEnEdicion === usuario.id) {
-                        cancelarEdicion();
-                    }
-
-                    mostrarUsuarios();
-                }
-            });
-
-            grupoBotones.appendChild(botonEditar);
-            grupoBotones.appendChild(botonEliminar);
-            celdaAcciones.appendChild(grupoBotones);
-
+            grupo.append(botonEditar, botonEliminar);
+            celdaAcciones.appendChild(grupo);
         } else {
             celdaAcciones.textContent = "Sin permisos";
         }
 
-        fila.appendChild(celdaNombre);
-        fila.appendChild(celdaEmail);
-        fila.appendChild(celdaPassword);
         fila.appendChild(celdaAcciones);
-
         tablaUsuarios.appendChild(fila);
     });
+}
+
+function empezarEdicion(usuario) {
+    usuarioEnEdicion = usuario;
+
+    document.getElementById("nombre").value = usuario.nombre;
+    document.getElementById("email").value = usuario.email;
+    campoPassword.value = "";
+    campoPassword.required = false;
+    campoPassword.placeholder = "Déjala vacía para no cambiarla";
+    document.getElementById("rol").value = usuario.rol;
+
+    tarjetaFormulario.hidden = false;
+    tituloFormulario.textContent = "Editar usuario";
+    botonGuardar.textContent = "Guardar cambios";
+    botonCancelar.hidden = false;
+
+    mostrarMensaje("Modifica los datos del usuario.", "text-dark");
+    formulario.scrollIntoView({ behavior: "smooth" });
+}
+
+async function eliminar(usuario) {
+    const propio = mismoId(sesion.id, usuario.id);
+    const texto = propio
+        ? "¿Quieres eliminar tu propia cuenta?"
+        : `¿Quieres eliminar al usuario ${usuario.nombre}?`;
+
+    if (!confirm(texto)) return;
+
+    try {
+        await eliminarUsuario(usuario.id);
+
+        if (propio) {
+            await cerrarSesion();
+            window.location.href = "login.html";
+            return;
+        }
+
+        cancelarEdicion();
+        await mostrarUsuarios();
+    } catch (error) {
+        mostrarMensaje(error.message, "text-danger");
+    }
 }
 
 // Volver al modo de registro
 function cancelarEdicion() {
     usuarioEnEdicion = null;
-
     formulario.reset();
 
-    tituloFormulario.textContent = "Registrar nuevo usuario";
+    campoPassword.required = true;
+    campoPassword.placeholder = "Introduce una contraseña";
+    tituloFormulario.textContent = sesion ? "Crear usuario" : "Crear cuenta";
     botonGuardar.textContent = "Registrar usuario";
     botonCancelar.hidden = true;
 
+    // Un usuario normal solo ve el formulario mientras edita su perfil.
+    tarjetaFormulario.hidden = sesion !== null && !esAdmin(sesion);
     mensaje.textContent = "";
 }
 
-// Registrar o editar usuario
 if (formulario) {
-    formulario.addEventListener("submit", function (evento) {
+    formulario.addEventListener("submit", async function (evento) {
         evento.preventDefault();
 
         const nombre = document.getElementById("nombre").value.trim();
         const email = document.getElementById("email").value.trim();
-        const password = document.getElementById("password").value;
+        const password = campoPassword.value;
+        const rol = document.getElementById("rol").value;
 
-        let resultado;
+        try {
+            if (usuarioEnEdicion !== null) {
+                const datos = { nombre, email };
+                if (password !== "") datos.password = password;
+                if (esAdmin(sesion)) datos.rol = rol;
 
-        if (usuarioEnEdicion !== null) {
+                await editarUsuario({ id: usuarioEnEdicion.id, ...datos });
 
-            const usuarioOriginal = consultarUsuarios().find(
-                usuario => usuario.id === usuarioEnEdicion
-            );
+                const propio = mismoId(sesion.id, usuarioEnEdicion.id);
+                if (propio) {
+                    sesion = await obtenerUsuarioActivo(true);
+                    await refrescarNavegacion();
+                }
 
-            if (!usuarioOriginal || !esPropietario(usuarioOriginal)) {
-                mensaje.textContent = "No tienes permiso para editar este perfil.";
-                mensaje.className = "text-danger mt-3";
                 cancelarEdicion();
-                return;
+                mostrarMensaje("Usuario actualizado correctamente.", "text-success");
+
+            } else {
+                const datos = { nombre, email, password };
+                if (esAdmin(sesion)) datos.rol = rol;
+
+                await crearUsuario(datos);
+
+                cancelarEdicion();
+                mostrarMensaje(
+                    sesion
+                        ? "Usuario registrado correctamente."
+                        : "Cuenta creada. Ya puedes iniciar sesión.",
+                    "text-success"
+                );
             }
 
-            const usuarioActualizado = {
-                id: usuarioEnEdicion,
-                nombre,
-                email
-            };
+            await mostrarUsuarios();
 
-            if (password !== "") {
-                usuarioActualizado.password = password;
-            }
-
-            resultado = editarUsuario(usuarioActualizado);
-
-        } else {
-            // Se mantiene el registro de nuevas cuentas
-            // para que cualquier visitante pueda registrarse.
-            const usuario = {
-                nombre,
-                email,
-                password
-            };
-
-            resultado = crearUsuario(usuario);
-        }
-
-        if (resultado) {
-            mensaje.textContent = usuarioEnEdicion !== null
-                ? "Usuario actualizado correctamente."
-                : "Usuario registrado correctamente.";
-
-            mensaje.className = "text-success mt-3";
-
-            cancelarEdicion();
-            mostrarUsuarios();
-
-        } else {
-            mensaje.textContent = "Ya existe otro usuario con ese correo.";
-            mensaje.className = "text-danger mt-3";
+        } catch (error) {
+            mostrarMensaje(error.message, "text-danger");
         }
     });
 }
 
-// Cancelar edición
 if (botonCancelar) {
     botonCancelar.addEventListener("click", cancelarEdicion);
 }
 
-// Mostrar usuarios al cargar la página
-mostrarUsuarios();
+// Adaptar la página según la sesión y el rol
+async function iniciarPagina() {
+    sesion = await obtenerUsuarioActivo();
+
+    grupoRol.hidden = !esAdmin(sesion);
+    seccionTabla.hidden = sesion === null;
+    cancelarEdicion();
+
+    try {
+        await mostrarUsuarios();
+    } catch (error) {
+        mostrarMensaje(error.message, "text-danger");
+    }
+}
+
+iniciarPagina();

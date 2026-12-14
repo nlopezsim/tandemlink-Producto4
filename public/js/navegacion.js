@@ -1,50 +1,36 @@
+import { obtenerUsuarioActivo, cerrarSesion, esAdmin } from "./almacenaje.js";
 
-import {
-    obtenerUsuarioActivo,
-    consultarUsuarios,
-    cerrarSesion
-} from "./almacenaje.js";
-
-// Mostrar el nombre del usuario activo
-export function mostrarUsuarioActivo() {
-    const emailActivo = obtenerUsuarioActivo();
+// Mostrar el usuario activo, su rol y el botón de cerrar sesión
+export async function mostrarUsuarioActivo(forzar = false) {
+    const usuario = await obtenerUsuarioActivo(forzar);
     const elemento = document.getElementById("usuarioActivo");
     const botonCerrarSesion = document.getElementById("cerrarSesion");
+    const enlaceLogin = document.querySelector('a.nav-link[href="login.html"]');
 
     if (elemento) {
-        if (emailActivo) {
-            const usuarios = consultarUsuarios();
-
-            const usuario = usuarios.find(
-                u => u.email.toLowerCase() === emailActivo.toLowerCase()
-            );
-
-            elemento.textContent = usuario
-                ? usuario.nombre
-                : "-no login-";
-        } else {
-            elemento.textContent = "-no login-";
-        }
+        elemento.textContent = usuario
+            ? `${usuario.nombre}${esAdmin(usuario) ? " (admin)" : ""}`
+            : "-no login-";
     }
 
-    if (botonCerrarSesion) {
-        botonCerrarSesion.hidden = !emailActivo;
-    }
+    if (botonCerrarSesion) botonCerrarSesion.hidden = !usuario;
+    if (enlaceLogin) enlaceLogin.closest("li").hidden = Boolean(usuario);
 }
 
-// Cerrar la sesión del usuario
+export const refrescarNavegacion = () => mostrarUsuarioActivo(true);
+
+// Cerrar la sesión (se destruye en el servidor)
 export function gestionarCierreSesion() {
     const boton = document.getElementById("cerrarSesion");
 
     if (boton) {
-        boton.addEventListener("click", function () {
-            cerrarSesion();
-            window.location.href = "index.html";
+        boton.addEventListener("click", async function () {
+            await cerrarSesion();
+            window.location.href = "login.html";
         });
     }
 }
 
-// Ejecutar las funciones al cargar la página
 document.addEventListener("DOMContentLoaded", function () {
     mostrarUsuarioActivo();
     gestionarCierreSesion();
