@@ -1,12 +1,21 @@
 
 /**
  * @fileoverview Punto de entrada de la aplicación TandemLink.
- * Configura Express, conecta GraphQL y MongoDB e inicia el servidor.
+ *
+ * Configura Express, sesiones, GraphQL, MongoDB y Socket.IO.
+ * Permite la comunicación en tiempo real entre los clientes
+ * conectados y comparte las sesiones de usuario.
  */
 
-// Importamos Express y GraphQL.
+// Importamos las dependencias principales.
 import express from 'express';
 import dotenv from 'dotenv';
+import session from 'express-session';
+import MongoStore from 'connect-mongo';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:http';
+import { Server } from 'socket.io';
 import { createHandler } from 'graphql-http/lib/use/express';
 
 // Importamos el esquema, los resolvers y la conexión con MongoDB.
@@ -14,57 +23,99 @@ import { schema } from './graphql/schema.js';
 import { resolvers } from './graphql/resolvers.js';
 import { conectarDB } from './config/db.js';
 
-// Cargamos las variables de entorno definidas en el archivo .env.
+// Cargamos las variables de entorno.
 dotenv.config();
+
+// Calculamos las rutas del proyecto.
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // Creamos la aplicación Express.
 const app = express();
 
-// Definimos el puerto del servidor a partir de las variables de entorno.
-// Si no se especifica, utilizamos el puerto 3000.
-const PORT = process.env.PORT || 3000;
+// Creamos el servidor HTTP compartido por Express y Socket.IO.
+const servidor = createServer(app);
 
-// Permitimos que Express reciba y procese datos en formato JSON.
+// Definimos el puerto del servidor.
+const PORT = process.env.PORT || 3010;
+
+// Comprobamos que exista el secreto de las sesiones.
+if (!process.env.SESSION_SECRET) {
+    throw new Error('Falta definir SESSION_SECRET en el archivo .env');
+}
+
+// Permitimos recibir datos JSON.
 app.use(express.json());
 
-// Ruta principal de comprobación del servidor.
-/**
- * Endpoint GET /.
- * Devuelve un mensaje para comprobar que el servidor funciona.
- *
- * @param {import('express').Request} req - Solicitud HTTP.
- * @param {import('express').Response} res - Respuesta HTTP.
- * @returns {void}
- */
-app.get('/', (req, res) => {
-    res.json({
-        mensaje: 'API de TandemLink - Producto 3',
-        estado: 'Servidor funcionando correctamente',
-        graphql: '/graphql'
+// Configuramos las sesiones almacenadas en MongoDB.
+const middlewareSesion = session({
+    name: 'tandemlink.sid',
+    secret: process.env.SESSION_SECRET,
+    resave: false,
+    saveUninitialized: false,
+    store: MongoStore.create({
+        mongoUrl: process.env.MONGODB_URI,
+        dbName: process.env.MONGODB_DATABASE,
+        collectionName: 'sesiones'
+    }),
+    cookie: {
+        httpOnly: true,
+        secure: false,
+        sameSite: 'lax',
+        maxAge: 1000 * 60 * 60 * 24
+    }
+});
+
+// Aplicamos las sesiones a Express.
+app.use(middlewareSesion);
+
+// Configuramos Socket.IO sobre el mismo servidor HTTP.
+const io = new Server(servidor);
+
+// Compartimos las sesiones de Express con las conexiones Socket.IO.
+io.engine.use(middlewareSesion);
+
+// Permitimos acceder a Socket.IO desde otros módulos mediante Express.
+app.set('io', io);
+
+// Gestionamos las conexiones de los clientes.
+io.on('connection', socket => {
+    console.log(`Cliente conectado mediante Socket.IO: ${socket.id}`);
+
+    socket.on('disconnect', () => {
+        console.log(`Cliente desconectado: ${socket.id}`);
     });
 });
 
-// Conectamos GraphQL con Express.
-/**
- * Endpoint /graphql.
- * Gestiona las consultas y mutaciones de GraphQL mediante
- * el esquema y los resolvers definidos en la aplicación.
- */
+// Ruta principal de comprobación del servidor.
+app.get('/', (req, res) => {
+    res.json({
+        mensaje: 'API de TandemLink - Producto 4',
+        estado: 'Servidor funcionando correctamente',
+        graphql: '/graphql',
+        socketio: 'Conexión disponible'
+    });
+});
+
+// Configuramos GraphQL y ponemos la sesión a disposición de los resolvers.
 app.all(
     '/graphql',
     createHandler({
         schema,
-        rootValue: resolvers
+        rootValue: resolvers,
+        context: (req, params) => ({
+            req: req.raw,
+            res: req.raw.res,
+            io
+        })
     })
 );
 
+// Servimos los archivos del frontend.
+app.use(express.static(path.join(__dirname, '../public')));
+
 /**
  * Inicia la aplicación conectando previamente con MongoDB.
- *
- * Primero establece la conexión con la base de datos y, si es
- * correcta, inicia el servidor Express en el puerto configurado.
- *
- * Si la conexión falla, muestra el error y finaliza el proceso.
  *
  * @async
  * @function iniciarServidor
@@ -72,17 +123,18 @@ app.all(
  */
 async function iniciarServidor() {
     try {
-        // Primero conectamos con MongoDB.
+        // Conectamos con MongoDB.
         await conectarDB();
 
-        // Después iniciamos Express.
-        app.listen(PORT, () => {
+        // Iniciamos el servidor HTTP.
+        servidor.listen(PORT, () => {
             console.log(`Servidor iniciado en http://localhost:${PORT}`);
             console.log(`GraphQL disponible en http://localhost:${PORT}/graphql`);
+            console.log(`Socket.IO disponible en http://localhost:${PORT}/socket.io/`);
+            console.log(`Frontend disponible en http://localhost:${PORT}/login.html`);
         });
 
     } catch (error) {
-        // Si falla MongoDB, no iniciamos el servidor.
         console.error('No se pudo iniciar la aplicación:', error.message);
         process.exit(1);
     }

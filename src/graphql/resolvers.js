@@ -1,8 +1,3 @@
-
-/**
- * Importamos las funciones del controlador de usuarios.
- * Estas funciones permiten consultar, crear, editar y eliminar usuarios.
- */
 import {
     consultarUsuarios,
     buscarUsuario,
@@ -12,10 +7,6 @@ import {
     eliminarUsuario
 } from '../controllers/usuariosController.js';
 
-/**
- * Importamos las funciones del controlador de intercambios.
- * Estas funciones permiten gestionar las publicaciones de intercambios.
- */
 import {
     consultarIntercambios,
     buscarIntercambio,
@@ -24,210 +15,355 @@ import {
     eliminarIntercambio
 } from '../controllers/intercambiosController.js';
 
-/**
- * Importamos las funciones del controlador de intercambios seleccionados.
- * Estas funciones permiten consultar, guardar y eliminar favoritos.
- */
 import {
     consultarSeleccionados,
     guardarSeleccionado,
     eliminarSeleccionado
 } from '../controllers/seleccionadosController.js';
 
+import bcrypt from 'bcrypt';
+import Usuario from '../models/usuario.js';
+
 // ======================================================
-// TRANSFORMACIÓN DE DATOS DE USUARIO
+// TRANSFORMACIÓN DE DATOS
 // ======================================================
 
 /**
- * Prepara un usuario para devolverlo a través de GraphQL.
+ * Elimina los datos privados de un usuario.
  *
- * Elimina el campo password del objeto para evitar exponer
- * la contraseña almacenada, incluso si está cifrada.
- *
- * @param {Object|null} usuario - Usuario recuperado de MongoDB.
- * @returns {Object|null} Usuario sin contraseña o null si no existe.
+ * @param {Object|null} usuario Usuario recuperado.
+ * @returns {Object|null} Datos públicos del usuario.
  */
 function usuarioPublico(usuario) {
     if (!usuario) return null;
 
-    const { password, ...datosPublicos } = usuario;
+    const datos = typeof usuario.toObject === 'function'
+        ? usuario.toObject()
+        : usuario;
+
+    const { password, _id, ...datosPublicos } = datos;
 
     return datosPublicos;
 }
 
 // ======================================================
-// RESOLVERS DE GRAPHQL
+// NOTIFICACIONES EN TIEMPO REAL
 // ======================================================
 
 /**
- * Conecta las consultas y mutaciones definidas en el esquema GraphQL
- * con las funciones correspondientes de los controladores.
+ * Notifica a los clientes conectados que los intercambios
+ * han cambiado y que deben actualizar su información.
  *
- * Los resolvers actúan como intermediarios entre las peticiones
- * de GraphQL y la lógica de gestión de datos.
- *
- * @type {Object}
+ * @param {Object} io Servidor Socket.IO.
  */
+function notificarIntercambiosActualizados(io) {
+    if (io) {
+        io.emit('intercambios:actualizados');
+    }
+}
+
+// ======================================================
+// COMPROBACIÓN DE PERMISOS
+// ======================================================
+
+/**
+ * Recupera el usuario autenticado a partir de la sesión.
+ *
+ * @param {Object} req Petición HTTP.
+ * @returns {Promise<Object>} Usuario autenticado.
+ */
+async function obtenerUsuarioAutenticado(req) {
+    if (!req.session?.usuarioId) {
+        throw new Error('Debes iniciar sesión para realizar esta operación.');
+    }
+
+    const usuario = await Usuario.findOne({
+        id: req.session.usuarioId
+    }).lean();
+
+    if (!usuario) {
+        throw new Error('La sesión no es válida. Inicia sesión de nuevo.');
+    }
+
+    return usuario;
+}
+
+/**
+ * Comprueba que el usuario tenga permisos de administrador.
+ *
+ * @param {Object} req Petición HTTP.
+ * @returns {Promise<Object>} Administrador autenticado.
+ */
+async function exigirAdmin(req) {
+    const usuario = await obtenerUsuarioAutenticado(req);
+
+    if (usuario.rol !== 'admin') {
+        throw new Error('No tienes permisos de administrador.');
+    }
+
+    return usuario;
+}
+
+/**
+ * Comprueba que el usuario pueda gestionar una cuenta.
+ *
+ * Puede gestionar su propia cuenta o cualquier cuenta si es admin.
+ *
+ * @param {Object} req Petición HTTP.
+ * @param {number|string} id Identificador de la cuenta.
+ * @returns {Promise<Object>} Usuario autenticado.
+ */
+async function exigirPropietarioOAdmin(req, id) {
+    const usuario = await obtenerUsuarioAutenticado(req);
+
+    if (usuario.rol !== 'admin' && usuario.id !== Number(id)) {
+        throw new Error('No tienes permiso para modificar esta cuenta.');
+    }
+
+    return usuario;
+}
+
+// ======================================================
+// GESTIÓN DE SESIONES
+// ======================================================
+
+/**
+ * Regenera la sesión actual.
+ *
+ * @param {Object} req Petición HTTP.
+ * @returns {Promise<void>}
+ */
+function regenerarSesion(req) {
+    return new Promise((resolve, reject) => {
+        req.session.regenerate(error => {
+            if (error) reject(error);
+            else resolve();
+        });
+    });
+}
+
+/**
+ * Guarda la sesión en MongoDB.
+ *
+ * @param {Object} req Petición HTTP.
+ * @returns {Promise<void>}
+ */
+function guardarSesion(req) {
+    return new Promise((resolve, reject) => {
+        req.session.save(error => {
+            if (error) reject(error);
+            else resolve();
+        });
+    });
+}
+
+/**
+ * Destruye la sesión actual.
+ *
+ * @param {Object} req Petición HTTP.
+ * @returns {Promise<void>}
+ */
+function destruirSesion(req) {
+    return new Promise((resolve, reject) => {
+        req.session.destroy(error => {
+            if (error) reject(error);
+            else resolve();
+        });
+    });
+}
+
+// ======================================================
+// RESOLVERS GRAPHQL
+// ======================================================
+
 export const resolvers = {
 
-    // ======================================================
+    // ==================================================
     // CONSULTAS DE USUARIOS
-    // ======================================================
+    // ==================================================
 
-    /**
-     * Consulta todos los usuarios y elimina sus contraseñas
-     * antes de devolver los resultados.
-     *
-     * @returns {Promise<Array<Object>>} Lista de usuarios públicos.
-     */
-    usuarios: async () => {
+    usuarios: async (args, { req }) => {
+        await exigirAdmin(req);
+
         const usuarios = await consultarUsuarios();
         return usuarios.map(usuarioPublico);
     },
 
-    /**
-     * Busca un usuario por su identificador.
-     *
-     * @param {Object} args - Argumentos de la consulta GraphQL.
-     * @param {string} args.id - Identificador del usuario.
-     * @returns {Promise<Object|null>} Usuario público o null.
-     */
-    usuario: async ({ id }) => {
+    usuario: async ({ id }, { req }) => {
+        await exigirPropietarioOAdmin(req, id);
+
         const usuario = await buscarUsuario(id);
         return usuarioPublico(usuario);
     },
 
-    /**
-     * Busca un usuario por su correo electrónico.
-     *
-     * @param {Object} args - Argumentos de la consulta GraphQL.
-     * @param {string} args.email - Correo electrónico del usuario.
-     * @returns {Promise<Object|null>} Usuario público o null.
-     */
-    usuarioPorEmail: async ({ email }) => {
+    usuarioPorEmail: async ({ email }, { req }) => {
+        await exigirAdmin(req);
+
         const usuario = await buscarUsuarioPorEmail(email);
         return usuarioPublico(usuario);
     },
 
-    // ======================================================
+    sesionActual: async (args, { req }) => {
+        if (!req.session?.usuarioId) {
+            return null;
+        }
+
+        const usuario = await buscarUsuario(req.session.usuarioId);
+
+        return usuarioPublico(usuario);
+    },
+
+    // ==================================================
     // CONSULTAS DE INTERCAMBIOS
-    // ======================================================
+    // ==================================================
 
-    /**
-     * Consulta todos los intercambios almacenados.
-     *
-     * @returns {Promise<Array<Object>>} Lista de intercambios.
-     */
-    intercambios: () => consultarIntercambios(),
+    intercambios: async (args, { req }) => {
+        await obtenerUsuarioAutenticado(req);
+        return await consultarIntercambios();
+    },
 
-    /**
-     * Busca un intercambio por su identificador.
-     *
-     * @param {Object} args - Argumentos de la consulta GraphQL.
-     * @param {string} args.id - Identificador del intercambio.
-     * @returns {Promise<Object|null>} Intercambio encontrado o null.
-     */
-    intercambio: ({ id }) => buscarIntercambio(id),
+    intercambio: async ({ id }, { req }) => {
+        await obtenerUsuarioAutenticado(req);
+        return await buscarIntercambio(id);
+    },
 
-    // ======================================================
+    // ==================================================
+    // AUTENTICACIÓN
+    // ==================================================
+
+    iniciarSesion: async ({ email, password }, { req }) => {
+        const correo = email.trim().toLowerCase();
+
+        const usuario = await Usuario.findOne({
+            email: correo
+        });
+
+        if (!usuario || !(await bcrypt.compare(password, usuario.password))) {
+            throw new Error('Correo electrónico o contraseña incorrectos.');
+        }
+
+        await regenerarSesion(req);
+
+        req.session.usuarioId = usuario.id;
+        req.session.rol = usuario.rol;
+
+        await guardarSesion(req);
+
+        return usuarioPublico(usuario);
+    },
+
+    cerrarSesion: async (args, { req, res }) => {
+        if (req.session) {
+            await destruirSesion(req);
+        }
+
+        res.clearCookie('tandemlink.sid');
+
+        return true;
+    },
+
+    // ==================================================
     // MUTACIONES DE USUARIOS
-    // ======================================================
+    // ==================================================
 
     /**
-     * Crea un usuario y devuelve sus datos públicos.
-     *
-     * @param {Object} args - Argumentos de la mutación GraphQL.
-     * @param {Object} args.datos - Datos del nuevo usuario.
-     * @returns {Promise<Object>} Usuario creado sin contraseña.
+     * El registro público siempre crea usuarios normales.
      */
     crearUsuario: async ({ datos }) => {
         const usuario = await crearUsuario(datos);
         return usuarioPublico(usuario);
     },
 
-    /**
-     * Modifica los datos de un usuario y devuelve su versión pública.
-     *
-     * @param {Object} args - Argumentos de la mutación GraphQL.
-     * @param {string} args.id - Identificador del usuario.
-     * @param {Object} args.datos - Campos que se van a actualizar.
-     * @returns {Promise<Object>} Usuario actualizado sin contraseña.
-     */
-    editarUsuario: async ({ id, datos }) => {
+    editarUsuario: async ({ id, datos }, { req }) => {
+        await exigirPropietarioOAdmin(req, id);
+
         const usuario = await editarUsuario(id, datos);
         return usuarioPublico(usuario);
     },
 
-    /**
-     * Elimina un usuario y devuelve sus datos públicos.
-     *
-     * @param {Object} args - Argumentos de la mutación GraphQL.
-     * @param {string} args.id - Identificador del usuario.
-     * @returns {Promise<Object>} Usuario eliminado sin contraseña.
-     */
-    eliminarUsuario: async ({ id }) => {
+    eliminarUsuario: async ({ id }, { req }) => {
+        await exigirAdmin(req);
+
         const usuario = await eliminarUsuario(id);
         return usuarioPublico(usuario);
     },
 
-    // ======================================================
+    // ==================================================
     // MUTACIONES DE INTERCAMBIOS
-    // ======================================================
+    // ==================================================
 
     /**
-     * Crea un nuevo intercambio.
-     *
-     * @param {Object} args - Argumentos de la mutación GraphQL.
-     * @param {Object} args.datos - Datos del nuevo intercambio.
-     * @returns {Promise<Object>} Intercambio creado.
+     * Crea un intercambio y notifica a los clientes conectados.
      */
-    crearIntercambio: ({ datos }) => crearIntercambio(datos),
+    crearIntercambio: async ({ datos }, { req, io }) => {
+        const usuario = await obtenerUsuarioAutenticado(req);
+
+        // El propietario se obtiene de la sesión, no del navegador.
+        const intercambio = await crearIntercambio(datos, usuario.id);
+
+        console.log('RESOLVER: se ha creado un intercambio.');
+
+        notificarIntercambiosActualizados(io);
+
+        return intercambio;
+    },
 
     /**
-     * Modifica un intercambio existente.
-     *
-     * @param {Object} args - Argumentos de la mutación GraphQL.
-     * @param {string} args.id - Identificador del intercambio.
-     * @param {Object} args.datos - Campos que se van a actualizar.
-     * @returns {Promise<Object>} Intercambio actualizado.
+     * Edita un intercambio y notifica a los clientes conectados.
      */
-    editarIntercambio: ({ id, datos }) => editarIntercambio(id, datos),
+    editarIntercambio: async ({ id, datos }, { req, io }) => {
+        const usuario = await obtenerUsuarioAutenticado(req);
+
+        const intercambio = await editarIntercambio(
+            id,
+            datos,
+            usuario.id,
+            usuario.rol === 'admin'
+        );
+
+        notificarIntercambiosActualizados(io);
+
+        return intercambio;
+    },
 
     /**
-     * Elimina un intercambio existente.
-     *
-     * @param {Object} args - Argumentos de la mutación GraphQL.
-     * @param {string} args.id - Identificador del intercambio.
-     * @returns {Promise<Object>} Intercambio eliminado.
+     * Elimina un intercambio y notifica a los clientes conectados.
      */
-    eliminarIntercambio: ({ id }) => eliminarIntercambio(id),
+    eliminarIntercambio: async ({ id }, { req, io }) => {
+        const usuario = await obtenerUsuarioAutenticado(req);
 
-    // ======================================================
+        const intercambio = await eliminarIntercambio(
+            id,
+            usuario.id,
+            usuario.rol === 'admin'
+        );
+
+        console.log('RESOLVER: intercambio eliminado:', intercambio.id);
+
+        notificarIntercambiosActualizados(io);
+
+        return intercambio;
+    },
+
+    // ==================================================
     // CONSULTAS Y MUTACIONES DE FAVORITOS
-    // ======================================================
+    // ==================================================
 
-    /**
-     * Consulta todos los intercambios guardados como favoritos.
-     *
-     * @returns {Promise<Array<Object>>} Lista de favoritos.
-     */
-    seleccionados: () => consultarSeleccionados(),
+    seleccionados: async (args, { req }) => {
+        const usuario = await obtenerUsuarioAutenticado(req);
 
-    /**
-     * Guarda o actualiza un intercambio en favoritos.
-     *
-     * @param {Object} args - Argumentos de la mutación GraphQL.
-     * @param {string} args.id - Identificador del intercambio.
-     * @returns {Promise<Object>} Intercambio guardado.
-     */
-    guardarSeleccionado: ({ id }) => guardarSeleccionado(id),
+        return await consultarSeleccionados(usuario.id);
+    },
 
-    /**
-     * Elimina un intercambio de la lista de favoritos.
-     *
-     * @param {Object} args - Argumentos de la mutación GraphQL.
-     * @param {string} args.id - Identificador del intercambio.
-     * @returns {Promise<Object>} Intercambio eliminado de favoritos.
-     */
-    eliminarSeleccionado: ({ id }) => eliminarSeleccionado(id)
+    guardarSeleccionado: async ({ id }, { req }) => {
+        const usuario = await obtenerUsuarioAutenticado(req);
+
+        return await guardarSeleccionado(id, usuario.id);
+    },
+
+    eliminarSeleccionado: async ({ id }, { req }) => {
+        const usuario = await obtenerUsuarioAutenticado(req);
+
+        return await eliminarSeleccionado(id, usuario.id);
+    }
 };

@@ -4,15 +4,12 @@
  *
  * Declara los tipos de datos, las consultas, las mutaciones
  * y los inputs que permiten interactuar con usuarios,
- * intercambios y favoritos.
- *
- * El esquema se construye mediante buildSchema de GraphQL
- * utilizando la sintaxis SDL (Schema Definition Language).
+ * intercambios, favoritos y sesiones.
  *
  * @module graphql/schema
  */
 
- // Importamos la herramienta para construir el esquema GraphQL.
+// Importamos la herramienta para construir el esquema GraphQL.
 import { buildSchema } from 'graphql';
 
 /**
@@ -34,6 +31,7 @@ export const schema = buildSchema(`
         id: ID!
         nombre: String!
         email: String!
+        rol: String!
     }
 
     # Datos de un intercambio.
@@ -60,7 +58,6 @@ export const schema = buildSchema(`
     }
 
     # Datos que pueden modificarse en un usuario.
-    # Todos los campos son opcionales.
     input UsuarioActualizarInput {
         nombre: String
         email: String
@@ -78,7 +75,6 @@ export const schema = buildSchema(`
     }
 
     # Datos que pueden modificarse en un intercambio.
-    # Todos los campos son opcionales.
     input IntercambioActualizarInput {
         tipo: String
         usuarioId: ID
@@ -92,7 +88,6 @@ export const schema = buildSchema(`
     # CONSULTAS
     # ======================================================
 
-    # Consultas disponibles para recuperar información.
     type Query {
 
         # Recupera todos los usuarios.
@@ -112,14 +107,22 @@ export const schema = buildSchema(`
 
         # Recupera todos los intercambios seleccionados.
         seleccionados: [Intercambio!]!
+
+        # Recupera los datos del usuario con sesión iniciada.
+        sesionActual: Usuario
     }
 
     # ======================================================
     # MUTACIONES
     # ======================================================
 
-    # Operaciones para modificar los datos.
     type Mutation {
+
+        # Inicia sesión mediante correo y contraseña.
+        iniciarSesion(email: String!, password: String!): Usuario!
+
+        # Cierra la sesión del usuario actual.
+        cerrarSesion: Boolean!
 
         # Crea un usuario.
         crearUsuario(datos: UsuarioInput!): Usuario!

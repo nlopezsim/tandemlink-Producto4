@@ -1,16 +1,27 @@
 
-import { intercambios as datosIniciales } from "./datos.js";
+/**
+ * @fileoverview Gestión de intercambios de TandemLink.
+ *
+ * Permite consultar, publicar, editar y eliminar intercambios
+ * mediante la API GraphQL del servidor.
+ *
+ * @module intercambios
+ */
 
 import {
-    obtenerUsuarioActivo,
+    consultarSesionActual,
     consultarUsuarios,
-    consultarIntercambiosBD,
-    guardarIntercambioBD,
-    actualizarIntercambioBD,
-    eliminarIntercambioBD
+    consultarIntercambios,
+    crearIntercambio,
+    editarIntercambio,
+    eliminarIntercambio
 } from "./almacenaje.js";
 
-// Elementos de la página
+
+// =====================================
+// ELEMENTOS DE LA PÁGINA
+// =====================================
+
 const formulario = document.getElementById("formularioIntercambio");
 const tabla = document.getElementById("tablaIntercambios");
 const mensaje = document.getElementById("mensajeIntercambio");
@@ -20,44 +31,79 @@ const tituloFormulario = document.getElementById("tituloFormularioIntercambio");
 const botonGuardar = document.getElementById("botonGuardarIntercambio");
 const botonCancelar = document.getElementById("cancelarEdicionIntercambio");
 
-// Intercambio que estamos editando
+
+// =====================================
+// VARIABLES DE CONTROL
+// =====================================
+
 let intercambioEnEdicion = null;
+let usuarioSesion = null;
+let listaUsuarios = [];
 
-// Obtener el usuario que tiene la sesión iniciada
-function obtenerUsuarioSesion() {
-    const emailActivo = obtenerUsuarioActivo();
 
-    if (!emailActivo) return null;
+// =====================================
+// FUNCIONES AUXILIARES
+// =====================================
 
-    return consultarUsuarios().find(
-        usuario => usuario.email.toLowerCase() === emailActivo.toLowerCase()
-    ) || null;
+/**
+ * Comprueba si el usuario actual puede gestionar un intercambio.
+ *
+ * @param {Object} intercambio Intercambio que se quiere gestionar.
+ * @returns {boolean}
+ */
+function puedeGestionar(intercambio) {
+    if (!usuarioSesion) return false;
+
+    return usuarioSesion.rol === "admin"
+        || Number(usuarioSesion.id) === Number(intercambio.usuarioId);
 }
 
-// Comprobar si el intercambio pertenece al usuario activo
-function esPropietario(intercambio) {
-    const usuario = obtenerUsuarioSesion();
+/**
+ * Muestra un mensaje en la página.
+ *
+ * @param {string} texto Texto del mensaje.
+ * @param {string} tipo Clase CSS del mensaje.
+ */
+function mostrarMensaje(texto, tipo = "text-dark mt-3") {
+    if (!mensaje) return;
 
-    return usuario !== null && usuario.id === intercambio.usuarioId;
+    mensaje.textContent = texto;
+    mensaje.className = tipo;
 }
 
-// Cargar los datos iniciales si IndexedDB está vacío
-async function cargarDatosIniciales() {
-    const lista = await consultarIntercambiosBD();
+/**
+ * Obtiene el nombre del usuario propietario.
+ *
+ * @param {Object} intercambio Intercambio consultado.
+ * @returns {string}
+ */
+function obtenerPropietario(intercambio) {
+    const usuario = listaUsuarios.find(
+        elemento => Number(elemento.id) === Number(intercambio.usuarioId)
+    );
 
-    if (lista.length === 0) {
-        for (const intercambio of datosIniciales) {
-            await guardarIntercambioBD(intercambio);
-        }
-    }
+    return usuario
+        ? usuario.email
+        : `Usuario ${intercambio.usuarioId}`;
 }
 
-// Mostrar los intercambios en la tabla
+
+// =====================================
+// MOSTRAR INTERCAMBIOS
+// =====================================
+
+/**
+ * Consulta los intercambios del servidor y los muestra en la tabla.
+ */
 async function mostrarIntercambios() {
     if (!tabla) return;
 
-    const lista = await consultarIntercambiosBD();
-    const usuarios = consultarUsuarios();
+    const lista = await consultarIntercambios();
+
+    // Solo el administrador puede consultar todos los usuarios.
+    if (usuarioSesion?.rol === "admin") {
+        listaUsuarios = await consultarUsuarios();
+    }
 
     tabla.innerHTML = "";
 
@@ -73,15 +119,11 @@ async function mostrarIntercambios() {
     }
 
     lista.forEach(intercambio => {
-        const usuario = usuarios.find(
-            u => u.id === intercambio.usuarioId
-        );
-
         const fila = document.createElement("tr");
 
         const valores = [
             intercambio.tipo,
-            usuario ? usuario.email : "No disponible",
+            obtenerPropietario(intercambio),
             `${intercambio.idiomaOfrecido} ↔ ${intercambio.idiomaBuscado}`,
             intercambio.modalidad,
             intercambio.descripcion,
@@ -96,19 +138,20 @@ async function mostrarIntercambios() {
 
         const celdaAcciones = document.createElement("td");
 
-        // Solo el propietario puede modificar o eliminar
-        if (esPropietario(intercambio)) {
+        if (puedeGestionar(intercambio)) {
 
-            // Botón editar
+            // Botón para editar.
             const botonEditar = document.createElement("button");
+
             botonEditar.textContent = "Editar";
             botonEditar.className = "btn btn-warning btn-sm me-2";
 
             botonEditar.addEventListener("click", function () {
-
-                if (!esPropietario(intercambio)) {
-                    mensaje.textContent = "Solo puedes editar tus propios intercambios.";
-                    mensaje.className = "text-danger mt-3";
+                if (!puedeGestionar(intercambio)) {
+                    mostrarMensaje(
+                        "No tienes permiso para editar este intercambio.",
+                        "text-danger mt-3"
+                    );
                     return;
                 }
 
@@ -124,36 +167,59 @@ async function mostrarIntercambios() {
                 botonGuardar.textContent = "Guardar cambios";
                 botonCancelar.hidden = false;
 
-                mensaje.textContent = "Modifica los datos del intercambio.";
-                mensaje.className = "text-dark mt-3";
+                mostrarMensaje(
+                    "Modifica los datos del intercambio.",
+                    "text-dark mt-3"
+                );
 
-                formulario.scrollIntoView({ behavior: "smooth" });
+                formulario.scrollIntoView({
+                    behavior: "smooth"
+                });
             });
 
-            // Botón eliminar
+            // Botón para eliminar.
             const botonEliminar = document.createElement("button");
+
             botonEliminar.textContent = "Eliminar";
             botonEliminar.className = "btn btn-danger btn-sm";
 
             botonEliminar.addEventListener("click", async function () {
-
-                if (!esPropietario(intercambio)) {
-                    mensaje.textContent = "Solo puedes eliminar tus propios intercambios.";
-                    mensaje.className = "text-danger mt-3";
+                if (!puedeGestionar(intercambio)) {
+                    mostrarMensaje(
+                        "No tienes permiso para eliminar este intercambio.",
+                        "text-danger mt-3"
+                    );
                     return;
                 }
 
-                if (confirm("¿Quieres eliminar este intercambio?")) {
-                    await eliminarIntercambioBD(intercambio.id);
+                if (!confirm("¿Quieres eliminar este intercambio?")) {
+                    return;
+                }
+
+                try {
+                    await eliminarIntercambio(intercambio.id);
 
                     if (
-                        intercambioEnEdicion &&
-                        intercambioEnEdicion.id === intercambio.id
+                        intercambioEnEdicion
+                        && String(intercambioEnEdicion.id) === String(intercambio.id)
                     ) {
                         cancelarEdicion();
                     }
 
+                    mostrarMensaje(
+                        "¡Intercambio eliminado correctamente!",
+                        "text-success mt-3"
+                    );
+
                     await actualizarPagina();
+
+                } catch (error) {
+                    mostrarMensaje(
+                        error.message,
+                        "text-danger mt-3"
+                    );
+
+                    console.error(error);
                 }
             });
 
@@ -171,29 +237,50 @@ async function mostrarIntercambios() {
     dibujarGrafico(lista);
 }
 
-// Volver al modo de publicación
+
+// =====================================
+// EDICIÓN Y CANCELACIÓN
+// =====================================
+
+/**
+ * Cancela la edición de un intercambio.
+ */
 function cancelarEdicion() {
     intercambioEnEdicion = null;
 
-    formulario.reset();
+    if (formulario) {
+        formulario.reset();
+    }
 
-    tituloFormulario.textContent = "Publicar un intercambio";
-    botonGuardar.textContent = "Publicar intercambio";
-    botonCancelar.hidden = true;
+    if (tituloFormulario) {
+        tituloFormulario.textContent = "Publicar un intercambio";
+    }
 
-    mensaje.textContent = "";
+    if (botonGuardar) {
+        botonGuardar.textContent = "Publicar intercambio";
+    }
+
+    if (botonCancelar) {
+        botonCancelar.hidden = true;
+    }
+
+    mostrarMensaje("");
 }
 
-// Publicar o editar un intercambio
+
+// =====================================
+// PUBLICAR Y EDITAR INTERCAMBIOS
+// =====================================
+
 if (formulario) {
     formulario.addEventListener("submit", async function (evento) {
         evento.preventDefault();
 
-        const usuario = obtenerUsuarioSesion();
-
-        if (!usuario) {
-            mensaje.textContent = "Debes iniciar sesión para publicar un intercambio.";
-            mensaje.className = "text-danger mt-3";
+        if (!usuarioSesion) {
+            mostrarMensaje(
+                "Debes iniciar sesión para publicar un intercambio.",
+                "text-danger mt-3"
+            );
             return;
         }
 
@@ -208,68 +295,83 @@ if (formulario) {
         try {
             if (intercambioEnEdicion !== null) {
 
-                // Comprobar nuevamente que el usuario es el propietario
-                if (!esPropietario(intercambioEnEdicion)) {
-                    mensaje.textContent = "No tienes permiso para editar este intercambio.";
-                    mensaje.className = "text-danger mt-3";
+                if (!puedeGestionar(intercambioEnEdicion)) {
+                    mostrarMensaje(
+                        "No tienes permiso para editar este intercambio.",
+                        "text-danger mt-3"
+                    );
+
                     cancelarEdicion();
                     return;
                 }
 
-                const intercambioActualizado = {
-                    ...intercambioEnEdicion,
-                    ...datosIntercambio
-                };
-
-                await actualizarIntercambioBD(intercambioActualizado);
+                await editarIntercambio(
+                    intercambioEnEdicion.id,
+                    datosIntercambio
+                );
 
                 cancelarEdicion();
 
-                mensaje.textContent = "¡Intercambio actualizado correctamente!";
-                mensaje.className = "text-success mt-3";
+                mostrarMensaje(
+                    "¡Intercambio actualizado correctamente!",
+                    "text-success mt-3"
+                );
 
             } else {
-                const nuevoIntercambio = {
-                    ...datosIntercambio,
-                    usuarioId: usuario.id,
-                    fechaCreacion: new Date().toISOString().split("T")[0]
-                };
 
-                await guardarIntercambioBD(nuevoIntercambio);
+                await crearIntercambio(datosIntercambio);
 
                 formulario.reset();
 
-                mensaje.textContent = "¡Intercambio publicado correctamente!";
-                mensaje.className = "text-success mt-3";
+                mostrarMensaje(
+                    "¡Intercambio publicado correctamente!",
+                    "text-success mt-3"
+                );
             }
 
             await actualizarPagina();
 
         } catch (error) {
-            mensaje.textContent = "No se ha podido guardar el intercambio.";
-            mensaje.className = "text-danger mt-3";
-            console.error(error);
+            mostrarMensaje(
+                error.message || "No se ha podido guardar el intercambio.",
+                "text-danger mt-3"
+            );
+
+            console.error("Error al guardar el intercambio:", error);
         }
     });
 }
 
-// Cancelar edición
+
+// =====================================
+// CANCELAR EDICIÓN
+// =====================================
+
 if (botonCancelar) {
     botonCancelar.addEventListener("click", cancelarEdicion);
 }
 
-// Dibujar el gráfico circular
+
+// =====================================
+// GRÁFICO DE INTERCAMBIOS
+// =====================================
+
+/**
+ * Dibuja el gráfico circular de ofertas y peticiones.
+ *
+ * @param {Array<Object>} lista Lista de intercambios.
+ */
 function dibujarGrafico(lista) {
     if (!canvas) return;
 
     const contexto = canvas.getContext("2d");
 
     const ofertas = lista.filter(
-        i => i.tipo === "oferta"
+        intercambio => intercambio.tipo === "oferta"
     ).length;
 
     const peticiones = lista.filter(
-        i => i.tipo === "petición"
+        intercambio => intercambio.tipo === "petición"
     ).length;
 
     const total = ofertas + peticiones;
@@ -285,6 +387,7 @@ function dibujarGrafico(lista) {
         contexto.arc(centroX, centroY, radio, 0, Math.PI * 2);
         contexto.fillStyle = "#dce2e9";
         contexto.fill();
+
     } else {
         let anguloInicial = -Math.PI / 2;
 
@@ -300,6 +403,7 @@ function dibujarGrafico(lista) {
 
             contexto.beginPath();
             contexto.moveTo(centroX, centroY);
+
             contexto.arc(
                 centroX,
                 centroY,
@@ -307,6 +411,7 @@ function dibujarGrafico(lista) {
                 anguloInicial,
                 anguloInicial + angulo
             );
+
             contexto.closePath();
 
             contexto.fillStyle = dato.color;
@@ -316,7 +421,7 @@ function dibujarGrafico(lista) {
         });
     }
 
-    // Leyenda del gráfico
+    // Leyenda del gráfico.
     contexto.font = "20px Arial";
     contexto.textAlign = "left";
 
@@ -336,25 +441,43 @@ function dibujarGrafico(lista) {
     contexto.fillText(`Total: ${total}`, 355, 245);
 }
 
-// Actualizar tabla y gráfico
+
+// =====================================
+// ACTUALIZAR E INICIALIZAR LA PÁGINA
+// =====================================
+
+/**
+ * Actualiza la tabla y el gráfico.
+ */
 async function actualizarPagina() {
     await mostrarIntercambios();
 }
 
-// Inicializar la página
+/**
+ * Inicializa la página consultando la sesión del servidor.
+ */
 async function iniciarPagina() {
     try {
-        await cargarDatosIniciales();
+        usuarioSesion = await consultarSesionActual();
+
+        if (!usuarioSesion) {
+            mostrarMensaje(
+                "Debes iniciar sesión para consultar los intercambios.",
+                "text-danger mt-3"
+            );
+            return;
+        }
+
         await actualizarPagina();
+
     } catch (error) {
         console.error("Error al iniciar los intercambios:", error);
 
-        if (mensaje) {
-            mensaje.textContent = "No se han podido cargar los intercambios.";
-            mensaje.className = "text-danger mt-3";
-        }
+        mostrarMensaje(
+            error.message || "No se han podido cargar los intercambios.",
+            "text-danger mt-3"
+        );
     }
 }
 
 iniciarPagina();
-

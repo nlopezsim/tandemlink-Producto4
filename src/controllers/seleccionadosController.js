@@ -1,108 +1,106 @@
 
-import { obtenerDB } from '../config/db.js';
-
-// ======================================================
-// CONSULTAR TODOS LOS INTERCAMBIOS SELECCIONADOS
-// ======================================================
+import Seleccionado from '../models/seleccionado.js';
+import Intercambio from '../models/intercambio.js';
 
 /**
- * Consulta todos los intercambios guardados como favoritos.
+ * Valida que un identificador sea un número entero positivo.
  *
- * Recupera todos los documentos de la colección seleccionados
- * de MongoDB y los devuelve en forma de array.
- *
- * @async
- * @returns {Promise<Array<Object>>} Lista de intercambios seleccionados.
+ * @param {number|string} id Identificador.
+ * @returns {number} Identificador validado.
  */
-export async function consultarSeleccionados() {
-    const db = obtenerDB();
+function validarId(id) {
+    const idNumerico = Number(id);
 
-    return await db.collection('seleccionados')
-        .find({})
-        .toArray();
+    if (!Number.isInteger(idNumerico) || idNumerico < 1) {
+        throw new Error('El identificador debe ser un número entero positivo.');
+    }
+
+    return idNumerico;
 }
 
-// ======================================================
-// GUARDAR UN INTERCAMBIO COMO FAVORITO
-// ======================================================
+/**
+ * Consulta los favoritos de un usuario.
+ *
+ * @param {number} usuarioFavoritoId Identificador del usuario.
+ * @returns {Promise<Array<Object>>} Favoritos del usuario.
+ */
+export async function consultarSeleccionados(usuarioFavoritoId) {
+    const usuarioId = validarId(usuarioFavoritoId);
+
+    return await Seleccionado.find({
+        usuarioFavoritoId: usuarioId
+    }).lean();
+}
 
 /**
- * Guarda un intercambio en la colección de favoritos.
+ * Guarda un intercambio en los favoritos de un usuario.
  *
- * Busca el intercambio original en la colección intercambios.
- * Si existe, copia sus datos a la colección seleccionados.
- * Si ya estaba guardado, actualiza sus datos mediante replaceOne.
- * La opción upsert permite insertar el documento si no existe.
- *
- * @async
- * @param {number|string} id - Identificador del intercambio.
- * @returns {Promise<Object>} Intercambio guardado o actualizado.
- * @throws {Error} Si el intercambio original no existe.
+ * @param {number} id Identificador del intercambio.
+ * @param {number} usuarioFavoritoId Identificador del usuario.
+ * @returns {Promise<Object>} Favorito guardado.
  */
-export async function guardarSeleccionado(id) {
-    const db = obtenerDB();
+export async function guardarSeleccionado(id, usuarioFavoritoId) {
+    const idNumerico = validarId(id);
+    const usuarioId = validarId(usuarioFavoritoId);
 
-    const intercambios = db.collection('intercambios');
-    const seleccionados = db.collection('seleccionados');
-
-    // Buscamos el intercambio original.
-    const intercambio = await intercambios.findOne({
-        id: Number(id)
-    });
+    const intercambio = await Intercambio.findOne({
+        id: idNumerico
+    }).lean();
 
     if (!intercambio) {
-        throw new Error('El intercambio no existe.');
+        throw new Error('No se ha encontrado el intercambio.');
     }
 
-    // Preparamos una copia sin el identificador interno de MongoDB.
-    const { _id, ...datosIntercambio } = intercambio;
+    if (intercambio.usuarioId === usuarioId) {
+        throw new Error('No puedes guardar tu propio intercambio como favorito.');
+    }
 
-    const seleccionado = { ...datosIntercambio };
+    const favorito = {
+        ...intercambio,
+        usuarioFavoritoId: usuarioId
+    };
 
-    // Guardamos o actualizamos el favorito.
-    // Si ya existe, sustituimos sus datos.
-    await seleccionados.replaceOne(
-        { id: intercambio.id },
-        seleccionado,
-        { upsert: true }
-    );
-
-    return seleccionado;
+    return await Seleccionado.findOneAndUpdate(
+        {
+            id: idNumerico,
+            usuarioFavoritoId: usuarioId
+        },
+        {
+            $set: favorito
+        },
+        {
+            upsert: true,
+            new: true,
+            runValidators: true
+        }
+    ).lean();
 }
 
-// ======================================================
-// ELIMINAR UN INTERCAMBIO DE FAVORITOS
-// ======================================================
 
 /**
- * Elimina un intercambio de la colección de favoritos.
+ * Elimina un intercambio de los favoritos de un usuario.
  *
- * Busca el favorito por su identificador, lo elimina de MongoDB
- * y devuelve el documento que se ha eliminado.
+ * Devuelve los datos del intercambio eliminado para que
+ * GraphQL pueda completar el tipo Intercambio.
  *
- * @async
- * @param {number|string} id - Identificador del intercambio.
- * @returns {Promise<Object>} Intercambio eliminado de favoritos.
- * @throws {Error} Si el intercambio no está guardado como favorito.
+ * @param {number} id Identificador del intercambio.
+ * @param {number} usuarioFavoritoId Identificador del usuario.
+ * @returns {Promise<Object>} Intercambio eliminado.
  */
-export async function eliminarSeleccionado(id) {
-    const db = obtenerDB();
-    const coleccion = db.collection('seleccionados');
+export async function eliminarSeleccionado(id, usuarioFavoritoId) {
+    const idNumerico = validarId(id);
+    const usuarioId = validarId(usuarioFavoritoId);
 
-    // Buscamos el favorito que queremos eliminar.
-    const seleccionado = await coleccion.findOne({
-        id: Number(id)
-    });
+    const intercambioEliminado = await Seleccionado.findOneAndDelete({
+        id: idNumerico,
+        usuarioFavoritoId: usuarioId
+    }).lean();
 
-    if (!seleccionado) {
-        throw new Error('El intercambio no está en favoritos.');
+    if (!intercambioEliminado) {
+        throw new Error(
+            'El intercambio no estaba guardado en tus favoritos.'
+        );
     }
 
-    // Eliminamos el favorito de MongoDB.
-    await coleccion.deleteOne({
-        id: Number(id)
-    });
-
-    // Devolvemos el intercambio eliminado de favoritos.
-    return seleccionado;
+    return intercambioEliminado;
 }
