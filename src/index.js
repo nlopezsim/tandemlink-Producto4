@@ -1,18 +1,19 @@
-
 /**
  * @fileoverview Punto de entrada de la aplicación TandemLink.
  * Configura Express, conecta GraphQL y MongoDB e inicia el servidor.
  */
 
 // Importamos Express y GraphQL.
-import express from 'express';
-import dotenv from 'dotenv';
-import { createHandler } from 'graphql-http/lib/use/express';
+import express from "express";
+import dotenv from "dotenv";
+import { createHandler } from "graphql-http/lib/use/express";
 
 // Importamos el esquema, los resolvers y la conexión con MongoDB.
-import { schema } from './graphql/schema.js';
-import { resolvers } from './graphql/resolvers.js';
-import { conectarDB } from './config/db.js';
+import { schema } from "./graphql/schema.js";
+import { resolvers } from "./graphql/resolvers.js";
+import { conectarDB } from "./config/db.js";
+
+import path from "node:path";
 
 // Cargamos las variables de entorno definidas en el archivo .env.
 dotenv.config();
@@ -27,6 +28,9 @@ const PORT = process.env.PORT || 3000;
 // Permitimos que Express reciba y procese datos en formato JSON.
 app.use(express.json());
 
+// Servimos los archivos estáticos de la carpeta "public".
+app.use(express.static(path.join(import.meta.dirname, "../public")));
+
 // Ruta principal de comprobación del servidor.
 /**
  * Endpoint GET /.
@@ -36,11 +40,11 @@ app.use(express.json());
  * @param {import('express').Response} res - Respuesta HTTP.
  * @returns {void}
  */
-app.get('/', (req, res) => {
+app.get("/status", (req, res) => {
     res.json({
-        mensaje: 'API de TandemLink - Producto 3',
-        estado: 'Servidor funcionando correctamente',
-        graphql: '/graphql'
+        mensaje: "API de TandemLink - Producto 3",
+        estado: "Servidor funcionando correctamente",
+        graphql: "/graphql",
     });
 });
 
@@ -51,11 +55,11 @@ app.get('/', (req, res) => {
  * el esquema y los resolvers definidos en la aplicación.
  */
 app.all(
-    '/graphql',
+    "/graphql",
     createHandler({
         schema,
-        rootValue: resolvers
-    })
+        rootValue: resolvers,
+    }),
 );
 
 /**
@@ -78,12 +82,13 @@ async function iniciarServidor() {
         // Después iniciamos Express.
         app.listen(PORT, () => {
             console.log(`Servidor iniciado en http://localhost:${PORT}`);
-            console.log(`GraphQL disponible en http://localhost:${PORT}/graphql`);
+            console.log(
+                `GraphQL disponible en http://localhost:${PORT}/graphql`,
+            );
         });
-
     } catch (error) {
         // Si falla MongoDB, no iniciamos el servidor.
-        console.error('No se pudo iniciar la aplicación:', error.message);
+        console.error("No se pudo iniciar la aplicación:", error.message);
         process.exit(1);
     }
 }

@@ -25,6 +25,7 @@
     "express": "^5.3.0",
     "graphql": "^17.1.0",
     "graphql-http": "^1.23.1",
-    "mongodb": "^7.9.0"
+    "mongodb": "^7.9.0",
+    "mongoose": "^9.13.4"
   }
 }

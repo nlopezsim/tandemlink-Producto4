@@ -1,20 +1,14 @@
-
-import { MongoClient } from 'mongodb';
-
-// Variables para gestionar la conexión.
-let cliente;
-let baseDatos;
+import mongoose from "mongoose";
 
 /**
- * Establece la conexión con MongoDB y selecciona la base de datos.
+ * Establece la conexión con MongoDB mediante Mongoose.
  *
  * Obtiene la URI de conexión y el nombre de la base de datos
- * desde las variables de entorno. Crea un cliente de MongoDB,
- * establece la conexión y guarda la instancia de la base de datos
- * para que pueda utilizarse desde otros módulos.
+ * desde las variables de entorno. Los modelos de Mongoose utilizan
+ * automáticamente esta conexión.
  *
  * @async
- * @returns {Promise<import('mongodb').Db>} Promesa que devuelve la instancia de la base de datos conectada.
+ * @returns {Promise<void>} Promesa que finaliza cuando se establece la conexión.
  * @throws {Error} Si falta alguna variable de configuración o se produce un error de conexión.
  */
 export async function conectarDB() {
@@ -25,39 +19,15 @@ export async function conectarDB() {
 
         // Comprobamos que la configuración existe.
         if (!uri || !nombreBD) {
-            throw new Error('Falta la configuración de MongoDB en .env');
+            throw new Error("Falta la configuración de MongoDB en .env");
         }
 
-        // Creamos el cliente y conectamos con MongoDB.
-        cliente = new MongoClient(uri);
-        await cliente.connect();
+        // Conectamos con la base de datos del proyecto.
+        await mongoose.connect(uri, { dbName: nombreBD });
 
-        // Seleccionamos la base de datos del proyecto.
-        baseDatos = cliente.db(nombreBD);
-
-        console.log('Conexión con MongoDB establecida correctamente.');
-
-        return baseDatos;
-
+        console.log("Conexión con MongoDB establecida correctamente.");
     } catch (error) {
-        console.error('Error al conectar con MongoDB:', error.message);
+        console.error("Error al conectar con MongoDB:", error.message);
         throw error;
     }
-}
-
-/**
- * Devuelve la instancia de la base de datos previamente conectada.
- *
- * Permite acceder a MongoDB desde los controladores y otros módulos
- * sin tener que crear una nueva conexión cada vez.
- *
- * @returns {import('mongodb').Db} Instancia de la base de datos conectada.
- * @throws {Error} Si se intenta acceder a la base de datos antes de establecer la conexión.
- */
-export function obtenerDB() {
-    if (!baseDatos) {
-        throw new Error('La base de datos todavía no está conectada.');
-    }
-
-    return baseDatos;
 }
