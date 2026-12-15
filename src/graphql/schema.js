@@ -34,6 +34,7 @@ export const schema = buildSchema(`
         id: ID!
         nombre: String!
         email: String!
+        rol: String!
     }
 
     # Datos de un intercambio.
@@ -70,7 +71,6 @@ export const schema = buildSchema(`
     # Datos necesarios para crear un intercambio.
     input IntercambioInput {
         tipo: String!
-        usuarioId: ID!
         idiomaOfrecido: String!
         idiomaBuscado: String!
         modalidad: String!
@@ -81,7 +81,6 @@ export const schema = buildSchema(`
     # Todos los campos son opcionales.
     input IntercambioActualizarInput {
         tipo: String
-        usuarioId: ID
         idiomaOfrecido: String
         idiomaBuscado: String
         modalidad: String

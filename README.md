@@ -43,5 +43,19 @@ Proyecto realizado por el equipo **MANU Code**:
 
 ---
 
+## Ejecución local
+
+1. Copiar `.env.example` como `.env` y configurar `MONGODB_URI`.
+2. Instalar dependencias con `npm install`.
+3. Iniciar MongoDB y ejecutar `node src/index.js`.
+4. Abrir `http://localhost:3000`.
+
+Credenciales iniciales:
+
+- Administrador: `admin@tandemlink.es` / `admin123`
+- Usuarios de ejemplo: `ana@example.com`, `carlos@example.com` o `lucia@example.com` / contraseña correspondiente (`ana123`, `carlos123`, `lucia123`).
+
+Para HTTPS, establecer `HTTPS_ENABLED=true` y las rutas `HTTPS_KEY` y `HTTPS_CERT` a certificados válidos.
+
 **Proyecto académico – UOC**  
 FP450 · Desarrollo full stack de soluciones web JavaScript y servicios web.

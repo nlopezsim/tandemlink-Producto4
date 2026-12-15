@@ -6,21 +6,15 @@ import {
 } from "./almacenaje.js";
 
 // Mostrar el nombre del usuario activo
-export function mostrarUsuarioActivo() {
-    const emailActivo = obtenerUsuarioActivo();
+export async function mostrarUsuarioActivo() {
+    const usuarioActivoSesion = await obtenerUsuarioActivo();
     const elemento = document.getElementById("usuarioActivo");
     const botonCerrarSesion = document.getElementById("cerrarSesion");
 
     if (elemento) {
-        if (emailActivo) {
-            const usuarios = consultarUsuarios();
-
-            const usuario = usuarios.find(
-                u => u.email.toLowerCase() === emailActivo.toLowerCase()
-            );
-
-            elemento.textContent = usuario
-                ? usuario.nombre
+        if (usuarioActivoSesion) {
+            elemento.textContent = usuarioActivoSesion
+                ? usuarioActivoSesion.nombre
                 : "-no login-";
         } else {
             elemento.textContent = "-no login-";
@@ -28,7 +22,7 @@ export function mostrarUsuarioActivo() {
     }
 
     if (botonCerrarSesion) {
-        botonCerrarSesion.hidden = !emailActivo;
+        botonCerrarSesion.hidden = !usuarioActivoSesion;
     }
 }
 

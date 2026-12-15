@@ -1,7 +1,7 @@
 {
-  "name": "tandemlink-producto3",
+  "name": "tandemlink-producto4",
   "version": "1.0.0",
-  "description": "Backend TandemLink - Producto 3 UOC",
+  "description": "Aplicación Full Stack TandemLink - Producto 4 UOC",
   "main": "src/index.js",
   "type": "module",
   "scripts": {
@@ -21,10 +21,15 @@
   "homepage": "https://github.com/mpinarp/tandemlink-producto3#readme",
   "dependencies": {
     "bcrypt": "^6.0.0",
+    "connect-mongo": "^6.0.0",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "express-session": "^1.19.0",
     "graphql": "^17.1.0",
     "graphql-http": "^1.23.1",
-    "mongodb": "^7.9.0"
+    "graphql-subscriptions": "^3.1.0",
+    "mongodb": "^7.9.0",
+    "mongoose": "^9.13.5",
+    "socket.io": "^4.8.4"
   }
 }
