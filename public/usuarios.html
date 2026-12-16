@@ -42,7 +42,7 @@
 
         <h1 class="section-title mb-4">Gestión de usuarios</h1>
 
-        <div class="card shadow-sm border-0 p-4 mb-5">
+        <div class="card shadow-sm border-0 p-4 mb-5" id="tarjetaFormularioUsuario">
             <h2 class="h4 mb-3" id="tituloFormularioUsuario">
                 Registrar nuevo usuario
             </h2>
@@ -80,6 +80,15 @@
                         placeholder="Introduce una contraseña">
                 </div>
 
+                <!-- Solo visible para administradores -->
+                <div class="mb-3" id="grupoRol" hidden>
+                    <label for="rol" class="form-label">Rol</label>
+                    <select id="rol" class="form-select">
+                        <option value="usuario">Usuario</option>
+                        <option value="admin">Administrador</option>
+                    </select>
+                </div>
+
                 <div class="d-flex gap-2">
                     <button type="submit" class="btn btn-primary" id="botonGuardarUsuario">
                         Registrar usuario
@@ -95,7 +104,7 @@
             </form>
         </div>
 
-        <section>
+        <section id="seccionUsuarios" hidden>
             <h2 class="section-title mb-3">Usuarios registrados</h2>
 
             <div class="table-responsive">
@@ -104,7 +113,7 @@
                         <tr>
                             <th>Nombre</th>
                             <th>Correo electrónico</th>
-                            <th>Contraseña</th>
+                            <th>Rol</th>
                             <th>Acciones</th>
                         </tr>
                     </thead>

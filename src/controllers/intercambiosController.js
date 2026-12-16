@@ -1,22 +1,19 @@
-
-import { obtenerDB } from '../config/db.js';
+import { Usuario } from "../models/Usuario.js";
+import { Intercambio, Seleccionado } from "../models/Intercambio.js";
 
 // ======================================================
 // CONSULTAR Y BUSCAR INTERCAMBIOS
 // ======================================================
 
 /**
- * Obtiene todos los intercambios almacenados en MongoDB.
+ * Obtiene los intercambios almacenados en MongoDB.
  *
  * @async
+ * @param {number} [usuarioId] - Si se indica, solo los de ese usuario.
  * @returns {Promise<Object[]>} Lista de intercambios.
  */
-export async function consultarIntercambios() {
-    const db = obtenerDB();
-
-    return await db.collection('intercambios')
-        .find({})
-        .toArray();
+export async function consultarIntercambios(usuarioId) {
+    return await Intercambio.find(usuarioId === undefined ? {} : { usuarioId }).lean();
 }
 
 /**
@@ -27,11 +24,22 @@ export async function consultarIntercambios() {
  * @returns {Promise<Object|null>} Intercambio encontrado o null si no existe.
  */
 export async function buscarIntercambio(id) {
-    const db = obtenerDB();
+    return await Intercambio.findOne({
+        id: Number(id),
+    }).lean();
+}
 
-    return await db.collection('intercambios').findOne({
-        id: Number(id)
-    });
+/**
+ * Añade a cada intercambio el nombre de su autor (usuarioNombre).
+ * @async
+ * @param {Object[]} intercambios
+ * @returns {Promise<Object[]>}
+ */
+export async function anadirAutores(intercambios) {
+    const ids = [...new Set(intercambios.map((i) => i.usuarioId))];
+    const autores = await Usuario.find({ id: { $in: ids } }, { id: 1, nombre: 1 }).lean();
+    const nombres = new Map(autores.map((a) => [a.id, a.nombre]));
+    return intercambios.map((i) => ({ ...i, usuarioNombre: nombres.get(i.usuarioId) ?? null }));
 }
 
 // ======================================================
@@ -51,14 +59,14 @@ export async function buscarIntercambio(id) {
 function validarTipo(tipo) {
     const valor = tipo?.trim().toLowerCase();
 
-    if (valor === 'oferta') return 'oferta';
+    if (valor === "oferta") return "oferta";
 
     // Admitimos la palabra con y sin tilde.
-    if (valor === 'petición' || valor === 'peticion') {
-        return 'petición';
+    if (valor === "petición" || valor === "peticion") {
+        return "petición";
     }
 
-    throw new Error('El tipo debe ser oferta o petición');
+    throw new Error("El tipo debe ser oferta o petición");
 }
 
 /**
@@ -71,11 +79,11 @@ function validarTipo(tipo) {
 function validarModalidad(modalidad) {
     const valor = modalidad?.trim().toLowerCase();
 
-    if (valor === 'presencial') return 'Presencial';
-    if (valor === 'online') return 'Online';
-    if (valor === 'ambas') return 'Ambas';
+    if (valor === "presencial") return "Presencial";
+    if (valor === "online") return "Online";
+    if (valor === "ambas") return "Ambas";
 
-    throw new Error('La modalidad debe ser presencial, online o ambas');
+    throw new Error("La modalidad debe ser presencial, online o ambas");
 }
 
 /**
@@ -90,14 +98,12 @@ function validarModalidad(modalidad) {
  * @throws {Error} Si el usuario asociado no existe.
  */
 async function validarUsuario(usuarioId) {
-    const db = obtenerDB();
-
-    const usuarioExiste = await db.collection('usuarios').findOne({
-        id: Number(usuarioId)
+    const usuarioExiste = await Usuario.exists({
+        id: Number(usuarioId),
     });
 
     if (!usuarioExiste) {
-        throw new Error('El usuario asociado no existe');
+        throw new Error("El usuario asociado no existe");
     }
 }
 
@@ -124,16 +130,13 @@ async function validarUsuario(usuarioId) {
  * o el usuario asociado no existe.
  */
 export async function crearIntercambio(datos) {
-    const db = obtenerDB();
-    const coleccion = db.collection('intercambios');
-
     const {
         tipo,
         usuarioId,
         idiomaOfrecido,
         idiomaBuscado,
         modalidad,
-        descripcion
+        descripcion,
     } = datos;
 
     // Comprobamos los campos obligatorios.
@@ -146,7 +149,7 @@ export async function crearIntercambio(datos) {
         !modalidad ||
         !descripcion?.trim()
     ) {
-        throw new Error('Todos los campos del intercambio son obligatorios');
+        throw new Error("Todos los campos del intercambio son obligatorios");
     }
 
     // Validamos el tipo, la modalidad y el usuario.
@@ -155,14 +158,11 @@ export async function crearIntercambio(datos) {
     await validarUsuario(usuarioId);
 
     // Calculamos el siguiente identificador numérico.
-    const ultimoIntercambio = await coleccion.findOne(
-        {},
-        { sort: { id: -1 } }
-    );
+    const ultimoIntercambio = await Intercambio.findOne()
+        .sort({ id: -1 })
+        .lean();
 
-    const nuevoId = ultimoIntercambio
-        ? ultimoIntercambio.id + 1
-        : 1;
+    const nuevoId = ultimoIntercambio ? ultimoIntercambio.id + 1 : 1;
 
     // Creamos el nuevo intercambio.
     const nuevoIntercambio = {
@@ -173,13 +173,14 @@ export async function crearIntercambio(datos) {
         idiomaBuscado: idiomaBuscado.trim(),
         modalidad: modalidadValidada,
         descripcion: descripcion.trim(),
-        fechaCreacion: new Date().toISOString().split('T')[0]
+        fechaCreacion: new Date().toISOString().split("T")[0],
     };
 
     // Insertamos el intercambio en MongoDB.
-    await coleccion.insertOne(nuevoIntercambio);
+    const intercambioCreado = await Intercambio.create(nuevoIntercambio);
 
-    return nuevoIntercambio;
+    // Devolvemos un objeto plano, no un documento de Mongoose.
+    return intercambioCreado.toObject();
 }
 
 // ======================================================
@@ -206,14 +207,11 @@ export async function crearIntercambio(datos) {
  * campos proporcionados no es válido.
  */
 export async function editarIntercambio(id, datos) {
-    const db = obtenerDB();
-    const coleccion = db.collection('intercambios');
-
     // Buscamos el intercambio que queremos modificar.
     const intercambio = await buscarIntercambio(id);
 
     if (!intercambio) {
-        throw new Error('Intercambio no encontrado');
+        throw new Error("Intercambio no encontrado");
     }
 
     // Preparamos los campos que se van a actualizar.
@@ -233,7 +231,7 @@ export async function editarIntercambio(id, datos) {
     // Actualizamos los idiomas.
     if (datos.idiomaOfrecido !== undefined) {
         if (!datos.idiomaOfrecido.trim()) {
-            throw new Error('El idioma ofrecido no puede estar vacío');
+            throw new Error("El idioma ofrecido no puede estar vacío");
         }
 
         cambios.idiomaOfrecido = datos.idiomaOfrecido.trim();
@@ -241,7 +239,7 @@ export async function editarIntercambio(id, datos) {
 
     if (datos.idiomaBuscado !== undefined) {
         if (!datos.idiomaBuscado.trim()) {
-            throw new Error('El idioma buscado no puede estar vacío');
+            throw new Error("El idioma buscado no puede estar vacío");
         }
 
         cambios.idiomaBuscado = datos.idiomaBuscado.trim();
@@ -255,16 +253,17 @@ export async function editarIntercambio(id, datos) {
     // Actualizamos la descripción.
     if (datos.descripcion !== undefined) {
         if (!datos.descripcion.trim()) {
-            throw new Error('La descripción no puede estar vacía');
+            throw new Error("La descripción no puede estar vacía");
         }
 
         cambios.descripcion = datos.descripcion.trim();
     }
 
     // Guardamos los cambios en MongoDB.
-    await coleccion.updateOne(
+    await Intercambio.updateOne(
         { id: Number(id) },
-        { $set: cambios }
+        { $set: cambios },
+        { runValidators: true },
     );
 
     // Devolvemos el intercambio actualizado.
@@ -287,28 +286,23 @@ export async function editarIntercambio(id, datos) {
  * @throws {Error} Si el intercambio no existe.
  */
 export async function eliminarIntercambio(id) {
-    const db = obtenerDB();
-
-    const intercambios = db.collection('intercambios');
-    const seleccionados = db.collection('seleccionados');
-
     // Buscamos el intercambio que queremos eliminar.
-    const intercambio = await intercambios.findOne({
-        id: Number(id)
-    });
+    const intercambio = await Intercambio.findOne({
+        id: Number(id),
+    }).lean();
 
     if (!intercambio) {
-        throw new Error('Intercambio no encontrado');
+        throw new Error("Intercambio no encontrado");
     }
 
     // Eliminamos también el intercambio de favoritos, si existe.
-    await seleccionados.deleteOne({
-        id: Number(id)
+    await Seleccionado.deleteMany({
+        id: Number(id),
     });
 
     // Eliminamos el intercambio de MongoDB.
-    await intercambios.deleteOne({
-        id: Number(id)
+    await Intercambio.deleteOne({
+        id: Number(id),
     });
 
     return intercambio;

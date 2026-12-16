@@ -1,108 +1,65 @@
+import { Intercambio, Seleccionado } from "../models/Intercambio.js";
 
-import { obtenerDB } from '../config/db.js';
-
-// ======================================================
-// CONSULTAR TODOS LOS INTERCAMBIOS SELECCIONADOS
-// ======================================================
+// Los favoritos son personales: todas las funciones reciben el id del
+// usuario de la sesión y solo operan sobre SUS favoritos.
 
 /**
- * Consulta todos los intercambios guardados como favoritos.
- *
- * Recupera todos los documentos de la colección seleccionados
- * de MongoDB y los devuelve en forma de array.
+ * Consulta los intercambios que un usuario ha guardado como favoritos.
  *
  * @async
- * @returns {Promise<Array<Object>>} Lista de intercambios seleccionados.
+ * @param {number} usuarioId - Usuario que consulta.
+ * @returns {Promise<Array<Object>>} Favoritos del usuario.
  */
-export async function consultarSeleccionados() {
-    const db = obtenerDB();
-
-    return await db.collection('seleccionados')
-        .find({})
-        .toArray();
+export async function consultarSeleccionados(usuarioId) {
+    return await Seleccionado.find({ seleccionadoPor: usuarioId }).lean();
 }
 
-// ======================================================
-// GUARDAR UN INTERCAMBIO COMO FAVORITO
-// ======================================================
-
 /**
- * Guarda un intercambio en la colección de favoritos.
- *
- * Busca el intercambio original en la colección intercambios.
- * Si existe, copia sus datos a la colección seleccionados.
- * Si ya estaba guardado, actualiza sus datos mediante replaceOne.
- * La opción upsert permite insertar el documento si no existe.
+ * Guarda (o actualiza) un intercambio en los favoritos de un usuario.
  *
  * @async
  * @param {number|string} id - Identificador del intercambio.
- * @returns {Promise<Object>} Intercambio guardado o actualizado.
+ * @param {number} usuarioId - Usuario que lo selecciona.
+ * @returns {Promise<Object>} Favorito guardado.
  * @throws {Error} Si el intercambio original no existe.
  */
-export async function guardarSeleccionado(id) {
-    const db = obtenerDB();
-
-    const intercambios = db.collection('intercambios');
-    const seleccionados = db.collection('seleccionados');
-
-    // Buscamos el intercambio original.
-    const intercambio = await intercambios.findOne({
-        id: Number(id)
-    });
+export async function guardarSeleccionado(id, usuarioId) {
+    const intercambio = await Intercambio.findOne({ id: Number(id) }).lean();
 
     if (!intercambio) {
-        throw new Error('El intercambio no existe.');
+        throw new Error("El intercambio no existe.");
     }
 
-    // Preparamos una copia sin el identificador interno de MongoDB.
     const { _id, ...datosIntercambio } = intercambio;
+    const seleccionado = { ...datosIntercambio, seleccionadoPor: usuarioId };
 
-    const seleccionado = { ...datosIntercambio };
-
-    // Guardamos o actualizamos el favorito.
-    // Si ya existe, sustituimos sus datos.
-    await seleccionados.replaceOne(
-        { id: intercambio.id },
+    await Seleccionado.replaceOne(
+        { id: intercambio.id, seleccionadoPor: usuarioId },
         seleccionado,
-        { upsert: true }
+        { upsert: true },
     );
 
     return seleccionado;
 }
 
-// ======================================================
-// ELIMINAR UN INTERCAMBIO DE FAVORITOS
-// ======================================================
-
 /**
- * Elimina un intercambio de la colección de favoritos.
- *
- * Busca el favorito por su identificador, lo elimina de MongoDB
- * y devuelve el documento que se ha eliminado.
+ * Elimina un intercambio de los favoritos de un usuario.
  *
  * @async
  * @param {number|string} id - Identificador del intercambio.
- * @returns {Promise<Object>} Intercambio eliminado de favoritos.
- * @throws {Error} Si el intercambio no está guardado como favorito.
+ * @param {number} usuarioId - Usuario propietario del favorito.
+ * @returns {Promise<Object>} Favorito eliminado.
+ * @throws {Error} Si el intercambio no está en sus favoritos.
  */
-export async function eliminarSeleccionado(id) {
-    const db = obtenerDB();
-    const coleccion = db.collection('seleccionados');
-
-    // Buscamos el favorito que queremos eliminar.
-    const seleccionado = await coleccion.findOne({
-        id: Number(id)
-    });
+export async function eliminarSeleccionado(id, usuarioId) {
+    const seleccionado = await Seleccionado.findOneAndDelete({
+        id: Number(id),
+        seleccionadoPor: usuarioId,
+    }).lean();
 
     if (!seleccionado) {
-        throw new Error('El intercambio no está en favoritos.');
+        throw new Error("El intercambio no está en favoritos.");
     }
 
-    // Eliminamos el favorito de MongoDB.
-    await coleccion.deleteOne({
-        id: Number(id)
-    });
-
-    // Devolvemos el intercambio eliminado de favoritos.
     return seleccionado;
 }

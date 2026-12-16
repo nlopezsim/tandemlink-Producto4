@@ -1,14 +1,15 @@
 
-import { intercambios as datosIniciales } from "./datos.js";
-
 import {
-    obtenerUsuarioActivo,
-    consultarUsuarios,
     consultarIntercambiosBD,
     guardarIntercambioBD,
     actualizarIntercambioBD,
-    eliminarIntercambioBD
+    eliminarIntercambioBD,
+    obtenerUsuarioActivo,
+    esAdmin,
+    mismoId,
+    gestionarErrorSesion
 } from "./almacenaje.js";
+import { suscribirse } from "./tiempoReal.js";
 
 // Elementos de la página
 const formulario = document.getElementById("formularioIntercambio");
@@ -20,36 +21,21 @@ const tituloFormulario = document.getElementById("tituloFormularioIntercambio");
 const botonGuardar = document.getElementById("botonGuardarIntercambio");
 const botonCancelar = document.getElementById("cancelarEdicionIntercambio");
 
+let sesion = null;
+
 // Intercambio que estamos editando
 let intercambioEnEdicion = null;
 
-// Obtener el usuario que tiene la sesión iniciada
-function obtenerUsuarioSesion() {
-    const emailActivo = obtenerUsuarioActivo();
-
-    if (!emailActivo) return null;
-
-    return consultarUsuarios().find(
-        usuario => usuario.email.toLowerCase() === emailActivo.toLowerCase()
-    ) || null;
+// El propietario o un administrador pueden modificar (el servidor lo vuelve a comprobar)
+function puedeGestionar(intercambio) {
+    return sesion !== null &&
+        (esAdmin(sesion) || mismoId(sesion.id, intercambio.usuarioId));
 }
 
-// Comprobar si el intercambio pertenece al usuario activo
-function esPropietario(intercambio) {
-    const usuario = obtenerUsuarioSesion();
-
-    return usuario !== null && usuario.id === intercambio.usuarioId;
-}
-
-// Cargar los datos iniciales si IndexedDB está vacío
-async function cargarDatosIniciales() {
-    const lista = await consultarIntercambiosBD();
-
-    if (lista.length === 0) {
-        for (const intercambio of datosIniciales) {
-            await guardarIntercambioBD(intercambio);
-        }
-    }
+function mostrarError(error) {
+    if (gestionarErrorSesion(error)) return;
+    mensaje.textContent = error.message;
+    mensaje.className = "text-danger mt-3";
 }
 
 // Mostrar los intercambios en la tabla
@@ -57,7 +43,6 @@ async function mostrarIntercambios() {
     if (!tabla) return;
 
     const lista = await consultarIntercambiosBD();
-    const usuarios = consultarUsuarios();
 
     tabla.innerHTML = "";
 
@@ -73,15 +58,11 @@ async function mostrarIntercambios() {
     }
 
     lista.forEach(intercambio => {
-        const usuario = usuarios.find(
-            u => u.id === intercambio.usuarioId
-        );
-
         const fila = document.createElement("tr");
 
         const valores = [
             intercambio.tipo,
-            usuario ? usuario.email : "No disponible",
+            intercambio.usuarioNombre || "No disponible",
             `${intercambio.idiomaOfrecido} ↔ ${intercambio.idiomaBuscado}`,
             intercambio.modalidad,
             intercambio.descripcion,
@@ -96,8 +77,8 @@ async function mostrarIntercambios() {
 
         const celdaAcciones = document.createElement("td");
 
-        // Solo el propietario puede modificar o eliminar
-        if (esPropietario(intercambio)) {
+        // Solo el propietario o un administrador pueden modificar o eliminar
+        if (puedeGestionar(intercambio)) {
 
             // Botón editar
             const botonEditar = document.createElement("button");
@@ -106,11 +87,6 @@ async function mostrarIntercambios() {
 
             botonEditar.addEventListener("click", function () {
 
-                if (!esPropietario(intercambio)) {
-                    mensaje.textContent = "Solo puedes editar tus propios intercambios.";
-                    mensaje.className = "text-danger mt-3";
-                    return;
-                }
 
                 intercambioEnEdicion = intercambio;
 
@@ -137,14 +113,14 @@ async function mostrarIntercambios() {
 
             botonEliminar.addEventListener("click", async function () {
 
-                if (!esPropietario(intercambio)) {
-                    mensaje.textContent = "Solo puedes eliminar tus propios intercambios.";
-                    mensaje.className = "text-danger mt-3";
-                    return;
-                }
 
                 if (confirm("¿Quieres eliminar este intercambio?")) {
-                    await eliminarIntercambioBD(intercambio.id);
+                    try {
+                        await eliminarIntercambioBD(intercambio.id);
+                    } catch (error) {
+                        mostrarError(error);
+                        return;
+                    }
 
                     if (
                         intercambioEnEdicion &&
@@ -153,7 +129,7 @@ async function mostrarIntercambios() {
                         cancelarEdicion();
                     }
 
-                    await actualizarPagina();
+        await actualizarPagina();
                 }
             });
 
@@ -189,14 +165,6 @@ if (formulario) {
     formulario.addEventListener("submit", async function (evento) {
         evento.preventDefault();
 
-        const usuario = obtenerUsuarioSesion();
-
-        if (!usuario) {
-            mensaje.textContent = "Debes iniciar sesión para publicar un intercambio.";
-            mensaje.className = "text-danger mt-3";
-            return;
-        }
-
         const datosIntercambio = {
             tipo: document.getElementById("tipo").value,
             idiomaOfrecido: document.getElementById("idiomaOfrecido").value.trim(),
@@ -207,21 +175,7 @@ if (formulario) {
 
         try {
             if (intercambioEnEdicion !== null) {
-
-                // Comprobar nuevamente que el usuario es el propietario
-                if (!esPropietario(intercambioEnEdicion)) {
-                    mensaje.textContent = "No tienes permiso para editar este intercambio.";
-                    mensaje.className = "text-danger mt-3";
-                    cancelarEdicion();
-                    return;
-                }
-
-                const intercambioActualizado = {
-                    ...intercambioEnEdicion,
-                    ...datosIntercambio
-                };
-
-                await actualizarIntercambioBD(intercambioActualizado);
+                await actualizarIntercambioBD({ id: intercambioEnEdicion.id, ...datosIntercambio });
 
                 cancelarEdicion();
 
@@ -229,13 +183,8 @@ if (formulario) {
                 mensaje.className = "text-success mt-3";
 
             } else {
-                const nuevoIntercambio = {
-                    ...datosIntercambio,
-                    usuarioId: usuario.id,
-                    fechaCreacion: new Date().toISOString().split("T")[0]
-                };
-
-                await guardarIntercambioBD(nuevoIntercambio);
+                // El servidor asigna el intercambio al usuario de la sesión.
+                await guardarIntercambioBD(datosIntercambio);
 
                 formulario.reset();
 
@@ -246,9 +195,7 @@ if (formulario) {
             await actualizarPagina();
 
         } catch (error) {
-            mensaje.textContent = "No se ha podido guardar el intercambio.";
-            mensaje.className = "text-danger mt-3";
-            console.error(error);
+            mostrarError(error);
         }
     });
 }
@@ -344,10 +291,28 @@ async function actualizarPagina() {
 // Inicializar la página
 async function iniciarPagina() {
     try {
-        await cargarDatosIniciales();
+        sesion = await obtenerUsuarioActivo();
+
+        if (!sesion) {
+            window.location.href = "login.html";
+            return;
+        }
+
+        // El servidor ya devuelve solo lo permitido; aquí solo se adaptan los textos.
+        if (!esAdmin(sesion)) {
+            document.getElementById("tituloTablaIntercambios").textContent = "Mis intercambios";
+        }
+
         await actualizarPagina();
+
+        // Tiempo real: la tabla y el gráfico se actualizan con los cambios publicados.
+        suscribirse(eventos => {
+            if (eventos.some(([evento]) => evento.startsWith("intercambio:"))) {
+                actualizarPagina().catch(gestionarErrorSesion);
+            }
+        });
     } catch (error) {
-        console.error("Error al iniciar los intercambios:", error);
+        if (gestionarErrorSesion(error)) return;
 
         if (mensaje) {
             mensaje.textContent = "No se han podido cargar los intercambios.";
