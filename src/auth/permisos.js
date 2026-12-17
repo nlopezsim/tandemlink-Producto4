@@ -28,7 +28,7 @@ export const PERMISOS = Object.freeze({
 
 const PERMISOS_POR_ROL = {
     [ROLES.ADMIN]: new Set(Object.values(PERMISOS)),
-    [ROLES.USUARIO]: new Set(),
+    [ROLES.USUARIO]: new Set(PERMISOS.INTERCAMBIOS_VER_TODOS),
 };
 
 /**

@@ -36,7 +36,8 @@ export function iniciarTiempoReal(servidorHttp, middlewareSesion) {
     io.use(async (socket, next) => {
         try {
             const id = socket.request.session?.usuarioId;
-            const usuario = id === undefined ? null : await Usuario.findOne({ id }).lean();
+            const usuario =
+                id === undefined ? null : await Usuario.findOne({ id }).lean();
 
             if (!usuario) return next(new Error("UNAUTHENTICATED"));
 
@@ -66,7 +67,7 @@ export function iniciarTiempoReal(servidorHttp, middlewareSesion) {
  */
 export function publicarIntercambio(evento, intercambio, ...otrosUsuarios) {
     if (!io) return;
-    const salas = new Set(["admins", `usuario:${intercambio.usuarioId}`]);
+    const salas = new Set(["todos"]);
     otrosUsuarios.forEach((id) => salas.add(`usuario:${id}`));
     io.to([...salas]).emit(evento, intercambio);
 }

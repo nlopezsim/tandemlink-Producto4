@@ -1,4 +1,3 @@
-
 import {
     consultarIntercambiosBD,
     consultarSeleccionados,
@@ -6,7 +5,7 @@ import {
     eliminarSeleccionado,
     obtenerUsuarioActivo,
     esAdmin,
-    gestionarErrorSesion
+    gestionarErrorSesion,
 } from "./almacenaje.js";
 import { suscribirse } from "./tiempoReal.js";
 
@@ -26,7 +25,7 @@ async function mostrarIntercambios() {
     // Aplicar filtro
     if (tipoSeleccionado !== "todos") {
         lista = lista.filter(
-            intercambio => intercambio.tipo === tipoSeleccionado
+            (intercambio) => intercambio.tipo === tipoSeleccionado,
         );
     }
 
@@ -35,9 +34,7 @@ async function mostrarIntercambios() {
         const fechaA = new Date(a.fechaCreacion);
         const fechaB = new Date(b.fechaCreacion);
 
-        return ordenSeleccionado === "antiguos"
-            ? fechaA - fechaB
-            : fechaB - fechaA;
+        return ordenSeleccionado === "asc" ? fechaA - fechaB : fechaB - fechaA;
     });
 
     contenedorTarjetas.innerHTML = "";
@@ -48,7 +45,7 @@ async function mostrarIntercambios() {
     }
 
     // Recorrer todos los intercambios
-    lista.forEach(intercambio => {
+    lista.forEach((intercambio) => {
         const tarjeta = document.createElement("article");
         const claseTipo = intercambio.tipo
             .toLowerCase()
@@ -62,21 +59,20 @@ async function mostrarIntercambios() {
         // Cabecera de la tarjeta
         const cabecera = document.createElement("div");
         cabecera.className = "exchange-card-header";
-        cabecera.textContent = intercambio.tipo === "oferta"
-            ? "Oferta de intercambio"
-            : "Petición de intercambio";
+        cabecera.textContent =
+            intercambio.tipo === "oferta"
+                ? "Oferta de intercambio"
+                : "Petición de intercambio";
 
         // Cuerpo de la tarjeta
         const cuerpo = document.createElement("div");
         cuerpo.className = "exchange-card-body";
 
         const usuarioTexto = document.createElement("p");
-        usuarioTexto.textContent =
-            `Usuario: ${intercambio.usuarioNombre || "Usuario desconocido"}`;
+        usuarioTexto.textContent = `Usuario: ${intercambio.usuarioNombre || "Usuario desconocido"}`;
 
         const idiomas = document.createElement("p");
-        idiomas.textContent =
-            `Ofrece: ${intercambio.idiomaOfrecido} | Busca: ${intercambio.idiomaBuscado}`;
+        idiomas.textContent = `Ofrece: ${intercambio.idiomaOfrecido} | Busca: ${intercambio.idiomaBuscado}`;
 
         const modalidad = document.createElement("p");
         modalidad.textContent = `Modalidad: ${intercambio.modalidad}`;
@@ -88,11 +84,8 @@ async function mostrarIntercambios() {
         tarjeta.append(cabecera, cuerpo);
 
         // Permitir arrastrar la tarjeta
-        tarjeta.addEventListener("dragstart", event => {
-            event.dataTransfer.setData(
-                "text/plain",
-                String(intercambio.id)
-            );
+        tarjeta.addEventListener("dragstart", (event) => {
+            event.dataTransfer.setData("text/plain", String(intercambio.id));
         });
 
         contenedorTarjetas.appendChild(tarjeta);
@@ -110,7 +103,7 @@ async function mostrarSeleccionados() {
         return;
     }
 
-    seleccionados.forEach(intercambio => {
+    seleccionados.forEach((intercambio) => {
         const tarjeta = document.createElement("article");
         const claseTipo = intercambio.tipo
             .toLowerCase()
@@ -122,19 +115,17 @@ async function mostrarSeleccionados() {
         // Cabecera
         const cabecera = document.createElement("div");
         cabecera.className = "exchange-card-header";
-        cabecera.textContent = intercambio.tipo === "oferta"
-            ? "Oferta de intercambio"
-            : "Petición de intercambio";
+        cabecera.textContent =
+            intercambio.tipo === "oferta"
+                ? "Oferta de intercambio"
+                : "Petición de intercambio";
 
         // Botón X para eliminar
         const botonEliminar = document.createElement("button");
         botonEliminar.className = "btn-quitar";
         botonEliminar.type = "button";
         botonEliminar.textContent = "×";
-        botonEliminar.setAttribute(
-            "aria-label",
-            "Eliminar intercambio"
-        );
+        botonEliminar.setAttribute("aria-label", "Eliminar intercambio");
 
         botonEliminar.addEventListener("click", async () => {
             await eliminarSeleccionado(intercambio.id);
@@ -151,10 +142,10 @@ async function mostrarSeleccionados() {
             `Usuario: ${intercambio.usuarioNombre || "Usuario desconocido"}`,
             `Ofrece: ${intercambio.idiomaOfrecido} | Busca: ${intercambio.idiomaBuscado}`,
             `Modalidad: ${intercambio.modalidad}`,
-            intercambio.descripcion
+            intercambio.descripcion,
         ];
 
-        datos.forEach(texto => {
+        datos.forEach((texto) => {
             const parrafo = document.createElement("p");
             parrafo.textContent = texto;
             cuerpo.appendChild(parrafo);
@@ -166,11 +157,11 @@ async function mostrarSeleccionados() {
 }
 
 // Configurar la zona de arrastrar y soltar
-zonaSeleccion.addEventListener("dragover", event => {
+zonaSeleccion.addEventListener("dragover", (event) => {
     event.preventDefault();
 });
 
-zonaSeleccion.addEventListener("drop", async event => {
+zonaSeleccion.addEventListener("drop", async (event) => {
     event.preventDefault();
 
     const id = event.dataTransfer.getData("text/plain");
@@ -197,7 +188,7 @@ async function iniciarDashboard() {
         const usuario = await obtenerUsuarioActivo();
         const titulo = document.getElementById("tituloIntercambios");
         if (titulo && usuario) {
-            titulo.textContent = esAdmin(usuario) ? "Todos los intercambios" : "Mis intercambios";
+            titulo.textContent = "Todos los intercambios";
         }
 
         await mostrarIntercambios();
