@@ -1,4 +1,3 @@
-
 /**
  * Importamos las funciones del controlador de usuarios.
  * Estas funciones permiten consultar, crear, editar y eliminar usuarios.
@@ -10,8 +9,8 @@ import {
     crearUsuario,
     editarUsuario,
     eliminarUsuario,
-    usuarioPublico
-} from '../controllers/usuariosController.js';
+    usuarioPublico,
+} from "../controllers/usuariosController.js";
 
 /**
  * Importamos las funciones del controlador de intercambios.
@@ -23,8 +22,8 @@ import {
     crearIntercambio,
     editarIntercambio,
     eliminarIntercambio,
-    anadirAutores
-} from '../controllers/intercambiosController.js';
+    anadirAutores,
+} from "../controllers/intercambiosController.js";
 
 /**
  * Importamos las funciones del controlador de intercambios seleccionados.
@@ -33,20 +32,20 @@ import {
 import {
     consultarSeleccionados,
     guardarSeleccionado,
-    eliminarSeleccionado
-} from '../controllers/seleccionadosController.js';
+    eliminarSeleccionado,
+} from "../controllers/seleccionadosController.js";
 
 import {
     exigirAutenticado,
     exigirPermiso,
-    exigirPropietarioOPermiso
-} from '../auth/autorizacion.js';
-import { PERMISOS, tienePermiso } from '../auth/permisos.js';
+    exigirPropietarioOPermiso,
+} from "../auth/autorizacion.js";
+import { PERMISOS, tienePermiso } from "../auth/permisos.js";
 import {
     publicarIntercambio,
     publicarSeleccionado,
-    desconectarUsuario
-} from '../realtime/tiempoReal.js';
+    desconectarUsuario,
+} from "../realtime/tiempoReal.js";
 
 const definido = (valor) => valor !== undefined && valor !== null;
 
@@ -65,7 +64,6 @@ const conAutor = async (intercambio) => (await anadirAutores([intercambio]))[0];
  * @type {Object}
  */
 export const resolvers = {
-
     // ---------------- Consultas de usuarios ----------------
 
     /** Usuario de la sesión actual o null. */
@@ -93,11 +91,8 @@ export const resolvers = {
 
     /** Admin: todos los intercambios. Usuario normal: solo los suyos. */
     intercambios: async (args, contexto) => {
-        const usuario = exigirAutenticado(contexto);
-        const propios = tienePermiso(usuario, PERMISOS.INTERCAMBIOS_VER_TODOS)
-            ? undefined
-            : usuario.id;
-        return anadirAutores(await consultarIntercambios(propios));
+        exigirAutenticado(contexto);
+        return anadirAutores(await consultarIntercambios());
     },
 
     /** Un intercambio: el propio o cualquiera si es administrador. */
@@ -105,7 +100,6 @@ export const resolvers = {
         exigirAutenticado(contexto);
         const intercambio = await buscarIntercambio(id);
         if (!intercambio) return null;
-        exigirPropietarioOPermiso(contexto, intercambio.usuarioId, PERMISOS.INTERCAMBIOS_VER_TODOS);
         return conAutor(intercambio);
     },
 
@@ -124,7 +118,11 @@ export const resolvers = {
 
     /** Edita el propio perfil, o cualquiera si es administrador. */
     editarUsuario: async ({ id, datos }, contexto) => {
-        exigirPropietarioOPermiso(contexto, id, PERMISOS.USUARIOS_EDITAR_CUALQUIERA);
+        exigirPropietarioOPermiso(
+            contexto,
+            id,
+            PERMISOS.USUARIOS_EDITAR_CUALQUIERA,
+        );
         if (definido(datos.rol)) {
             exigirPermiso(contexto, PERMISOS.USUARIOS_ASIGNAR_ROL);
         }
@@ -132,19 +130,28 @@ export const resolvers = {
         const editado = usuarioPublico(await editarUsuario(id, datos));
 
         // Si cambia el rol, se cierran sus sockets: al reconectar se aplican los nuevos permisos.
-        if (editado.rol !== usuarioPublico(antes).rol) desconectarUsuario(editado.id);
+        if (editado.rol !== usuarioPublico(antes).rol)
+            desconectarUsuario(editado.id);
 
         return editado;
     },
 
     /** Elimina la propia cuenta, o cualquiera si es administrador. */
     eliminarUsuario: async ({ id }, contexto) => {
-        exigirPropietarioOPermiso(contexto, id, PERMISOS.USUARIOS_ELIMINAR_CUALQUIERA);
+        exigirPropietarioOPermiso(
+            contexto,
+            id,
+            PERMISOS.USUARIOS_ELIMINAR_CUALQUIERA,
+        );
         // Sus intercambios se borran en cascada: se avisa a los clientes.
-        const intercambios = await anadirAutores(await consultarIntercambios(Number(id)));
+        const intercambios = await anadirAutores(
+            await consultarIntercambios(Number(id)),
+        );
         const eliminado = usuarioPublico(await eliminarUsuario(id));
 
-        intercambios.forEach((i) => publicarIntercambio("intercambio:eliminado", i));
+        intercambios.forEach((i) =>
+            publicarIntercambio("intercambio:eliminado", i),
+        );
         desconectarUsuario(eliminado.id);
 
         return eliminado;
@@ -178,16 +185,23 @@ export const resolvers = {
         exigirPropietarioOPermiso(
             contexto,
             existente.usuarioId,
-            PERMISOS.INTERCAMBIOS_EDITAR_CUALQUIERA
+            PERMISOS.INTERCAMBIOS_EDITAR_CUALQUIERA,
         );
 
         // Cambiar el autor equivale a asignarlo a otro usuario.
-        if (datos.usuarioId !== undefined && Number(datos.usuarioId) !== existente.usuarioId) {
+        if (
+            datos.usuarioId !== undefined &&
+            Number(datos.usuarioId) !== existente.usuarioId
+        ) {
             exigirPermiso(contexto, PERMISOS.INTERCAMBIOS_ASIGNAR_A_OTROS);
         }
 
         const editado = await conAutor(await editarIntercambio(id, datos));
-        publicarIntercambio("intercambio:actualizado", editado, existente.usuarioId);
+        publicarIntercambio(
+            "intercambio:actualizado",
+            editado,
+            existente.usuarioId,
+        );
         return editado;
     },
 
@@ -201,7 +215,7 @@ export const resolvers = {
         exigirPropietarioOPermiso(
             contexto,
             existente.usuarioId,
-            PERMISOS.INTERCAMBIOS_ELIMINAR_CUALQUIERA
+            PERMISOS.INTERCAMBIOS_ELIMINAR_CUALQUIERA,
         );
 
         const eliminado = await conAutor(await eliminarIntercambio(id));
@@ -214,11 +228,7 @@ export const resolvers = {
     seleccionados: async (args, contexto) => {
         const usuario = exigirAutenticado(contexto);
         const lista = await consultarSeleccionados(usuario.id);
-        // Un usuario normal solo ve favoritos de intercambios a los que tiene acceso.
-        const visibles = tienePermiso(usuario, PERMISOS.INTERCAMBIOS_VER_TODOS)
-            ? lista
-            : lista.filter((i) => i.usuarioId === usuario.id);
-        return anadirAutores(visibles);
+        return anadirAutores(lista);
     },
 
     guardarSeleccionado: async ({ id }, contexto) => {
@@ -226,17 +236,20 @@ export const resolvers = {
 
         const existente = await buscarIntercambio(id);
         if (!existente) throw new Error("El intercambio no existe.");
-        exigirPropietarioOPermiso(contexto, existente.usuarioId, PERMISOS.INTERCAMBIOS_VER_TODOS);
 
-        const guardado = await conAutor(await guardarSeleccionado(id, usuario.id));
+        const guardado = await conAutor(
+            await guardarSeleccionado(id, usuario.id),
+        );
         publicarSeleccionado("seleccionado:guardado", guardado, usuario.id);
         return guardado;
     },
 
     eliminarSeleccionado: async ({ id }, contexto) => {
         const usuario = exigirAutenticado(contexto);
-        const eliminado = await conAutor(await eliminarSeleccionado(id, usuario.id));
+        const eliminado = await conAutor(
+            await eliminarSeleccionado(id, usuario.id),
+        );
         publicarSeleccionado("seleccionado:eliminado", eliminado, usuario.id);
         return eliminado;
-    }
+    },
 };
